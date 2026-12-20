@@ -1,0 +1,94 @@
+openapi: 3.1.0
+info:
+  title: Identity authoritative binding synchronization pilot
+  version: 1.0.0-review
+  description: Internal pilot only. Not a vendor event callback or employee-profile API. The registered directory source supplies durable, per-binding monotonically increasing snapshot revisions. Revisions must advance for every eligibility transition, including missed events. A skipped revision, expired verification, first versioned snapshot, or inactive transition invalidates older logins and sessions. The source's actual sequencing and reconciliation contract must be validated before production.
+paths:
+  /internal/v1/identity/connections/{connection_id}/employee-bindings/{provider_subject_id}:
+    put:
+      operationId: syncEmployeeBinding
+      security:
+        - directoryMTLS: []
+      description: Tenant, environment and provider app are fixed by the trusted connection. Same revision and same fields return the original facts without extending verification; older revisions and same-revision changes reject. No automatic reassignment. Active verification deadline must be future and at most 15 minutes from server time (pilot limit). Successful disable commits revocation of existing sessions in the same transaction.
+      parameters:
+        - name: connection_id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Identifier'}
+        - name: provider_subject_id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Identifier'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [employee_id, source_revision, active, verified_until]
+              properties:
+                employee_id: {$ref: '#/components/schemas/Identifier'}
+                source_revision: {type: integer, format: int64, minimum: 1}
+                active: {type: boolean}
+                verified_until: {type: string, format: date-time, description: RFC 3339 with at most microsecond precision}
+      responses:
+        '200':
+          description: Authoritative snapshot committed or identical replay; not a credential
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [code, message, data]
+                properties:
+                  code: {const: 0}
+                  message: {const: success}
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [source_revision, active, verified_until]
+                    properties:
+                      source_revision: {type: integer, format: int64, minimum: 1}
+                      active: {type: boolean}
+                      verified_until: {type: string, format: date-time}
+        '400': {$ref: '#/components/responses/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '409': {$ref: '#/components/responses/Failure'}
+        '405':
+          description: Unsupported method, no response body
+          headers:
+            Allow: {required: true, schema: {const: PUT}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '503': {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    directoryMTLS:
+      type: mutualTLS
+      description: CA-verified, explicitly pinned directory client leaf certificate, separate from control-plane identity verification peer
+  schemas:
+    Identifier: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,128}$'}
+  headers:
+    RequestId: {required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+    NoStore: {required: true, schema: {const: no-store}}
+  responses:
+    Failure:
+      description: Invalid snapshot, denied peer, undisclosed binding, stale/conflicting revision, or unavailable dependency. No mutation on rejection; unknown transport result retry the same revision and fields. TLS handshake failure has no HTTP response.
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code, message, data]
+            properties:
+              code: {type: integer, enum: [400001, 400003, 403001, 404001, 409001, 409002, 503002]}
+              message: {type: string}
+              data: {type: 'null'}

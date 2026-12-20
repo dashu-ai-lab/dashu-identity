@@ -1,0 +1,93 @@
+openapi: 3.1.0
+info:
+  title: Identity platform-session verification (pilot only)
+  version: 1.0.0-review
+  description: Authentication only; not a resource authorization or a production deployment contract. Only the registered control-plane TLS peer may call this operation.
+paths:
+  /internal/v1/identity/platform-session-verifications:
+    post:
+      operationId: verifyPlatformSession
+      description: Read current authoritative session and employee binding on each call. No positive caching, no business write, no gateway token exchange. The CA-validated TLS leaf certificate must match the configured control-plane pin.
+      security:
+        - serviceMTLS: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [access_token, audience]
+              properties:
+                access_token:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{43}$'
+                  writeOnly: true
+                audience:
+                  const: control-plane-api
+      responses:
+        '200':
+          description: Verified identity facts only
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [code, message, data]
+                properties:
+                  code: {const: 0}
+                  message: {const: success}
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [session_id, employee_id, tenant_id, environment_ref, audience, access_expires_at]
+                    properties:
+                      session_id: {$ref: '#/components/schemas/Identifier'}
+                      employee_id: {$ref: '#/components/schemas/Identifier'}
+                      tenant_id: {$ref: '#/components/schemas/Identifier'}
+                      environment_ref: {$ref: '#/components/schemas/Identifier'}
+                      audience: {const: control-plane-api}
+                      access_expires_at: {type: string, format: date-time}
+        '400': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '405':
+          description: Matched path with unsupported method; no body
+          headers:
+            Allow: {required: true, schema: {const: POST}}
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '503': {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    serviceMTLS: {type: mutualTLS}
+  headers:
+    RequestId:
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+    NoStore:
+      required: true
+      schema: {const: no-store}
+  schemas:
+    Identifier:
+      type: string
+      pattern: '^[A-Za-z0-9_.:-]{1,128}$'
+  responses:
+    Failure:
+      description: '400001/400002/400003 request errors; 401001 invalid or 401002 expired credential; 403001 denied; 503002 required identity dependency unavailable. TLS handshake rejection has no HTTP response.'
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code, message, data]
+            properties:
+              code: {type: integer, enum: [400001, 400002, 400003, 401001, 401002, 403001, 503002]}
+              message: {type: string}
+              data: {type: 'null'}
