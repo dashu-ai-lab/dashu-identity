@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDTA-06 的表驱动反例：专用 mTLS、来源修订单调、active 语义与失败关闭。

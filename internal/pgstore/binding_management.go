@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // BindingManagement 调用受信绑定登记与解绑事务，不直接生成目录成员事实。

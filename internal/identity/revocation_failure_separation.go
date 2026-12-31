@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDRE-06 承接已确认撤权与权威不可用分离的机制层不变量。

@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -24,7 +25,9 @@ import (
 // 装配模式与生产必需配置的环境变量键集中声明，避免字符串散落。
 // 模式只有试点与生产两种，未登记模式在校验阶段即失败关闭。
 const (
-	ModePilot      = "pilot"
+	// 试点模式只装配受管试点适配器，不改写生产必需项清单。
+	ModePilot = "pilot"
+	// 生产模式要求全部必需项与角色围栏齐备，缺项即拒绝启动。
 	ModeProduction = "production"
 
 	// 环境引用决定租户与策略的生效范围，跨环境取值一律视为越界。
@@ -43,7 +46,8 @@ const (
 	envCABundle = "IDENTITY_TLS_CA_BUNDLE_FILE"
 	// 服务端证书与私钥只登记挂载路径，不把内容读入配置结构。
 	envTLSCert = "IDENTITY_TLS_CERT_FILE"
-	envTLSKey  = "IDENTITY_TLS_KEY_FILE"
+	// 私钥文件与服务端证书配对使用，只登记挂载路径，不读取或回显内容。
+	envTLSKey = "IDENTITY_TLS_KEY_FILE"
 	// 服务证书固定值映射提供启动期判权器输入，不能为空或短摘要。
 	envServicePins = "IDENTITY_SERVICE_PIN_MAP"
 	// 秘密引用只登记引用名，明文密钥一律由挂载文件提供。
@@ -69,12 +73,18 @@ var servicePinPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 // 宿主 HTTP 时限统一具名声明，避免业务语义常量散落在启动代码。
 const (
+	// 请求头读取上限约束握手阶段等待，避免慢速连接长期占用监听。
 	readHeaderTimeout = 3 * time.Second
-	readTimeout       = 10 * time.Second
-	writeTimeout      = 12 * time.Second
-	idleTimeout       = 30 * time.Second
-	shutdownTimeout   = 5 * time.Second
-	maxHeaderBytes    = 16 << 10
+	// 完整请求读取上限覆盖正常授信调用，超时由宿主直接断开。
+	readTimeout = 10 * time.Second
+	// 响应写入上限须大于在线判权回执耗时，超时不重复发起判权。
+	writeTimeout = 12 * time.Second
+	// 空闲连接保留上限只作用于已建立的受信连接，不扩展信任范围。
+	idleTimeout = 30 * time.Second
+	// 停机宽限期用于完成在途响应与刷新追踪，超时后强制关闭监听。
+	shutdownTimeout = 5 * time.Second
+	// 请求头字节上限阻断超大头部，与载荷大小限制分别判定。
+	maxHeaderBytes = 16 << 10
 )
 
 // Config 是组合根从受信环境读取的装配描述，不含任何秘密明文。

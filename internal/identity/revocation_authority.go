@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDRE-01 承接撤权目标与授权证据的机制层不变量。

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDPS-06 的表驱动反例：原操作持久回执、短窗重放只回原撤销时间、

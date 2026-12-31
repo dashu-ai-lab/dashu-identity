@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDCD-04 承接 TaskBFF 目标签发与只读验真的机制层不变量。

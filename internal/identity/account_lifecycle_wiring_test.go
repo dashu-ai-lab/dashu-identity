@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 4.5 的静态接线断言：原子事务、代次感知会话核验与来源撤权目标类型。

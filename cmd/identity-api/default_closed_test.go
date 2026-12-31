@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // 本文件补默认关闭口径的回归断言：试点 flag、独占模式、未装配操作与证书固定值。

@@ -9,10 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/pgstore"
-	"dashu-identity/internal/provider/localoidc"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/pgstore"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/provider/localoidc"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )

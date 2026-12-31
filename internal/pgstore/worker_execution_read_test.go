@@ -22,9 +22,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
-	"dashu-identity/internal/identity"
 )
 
 func TestPostgresWorkerExecutionRead(t *testing.T) {

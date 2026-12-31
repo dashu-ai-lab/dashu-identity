@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+
 	"github.com/jackc/pgx/v5/pgconn"
-	"dashu-identity/internal/identity"
 )
 
 const fixturePlatformPassword = "password-fixture-only"

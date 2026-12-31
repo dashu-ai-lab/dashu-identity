@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 6.1 的静态接线断言：严格三字段、权威策略版本、恰一确切模型、

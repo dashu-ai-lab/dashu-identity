@@ -6,8 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+
 	"github.com/jackc/pgx/v5"
-	"dashu-identity/internal/identity"
 )
 
 func TestPostgresPasswordRuntimeRole(t *testing.T) {

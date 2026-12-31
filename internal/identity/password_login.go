@@ -10,7 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"dashu-identity/internal/platform/specconst"
+
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 const PasswordSessionOperation = "passwordSession"

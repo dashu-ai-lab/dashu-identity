@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 架构红线按角色判定：领域、适配层与生产组合根各有禁止项。
@@ -31,8 +31,8 @@ func redLineViolations(role string, imports []string, body string) []string {
 	case roleDomain:
 		for _, path := range imports {
 			switch {
-			case strings.HasPrefix(path, "dashu-identity/internal/pgstore"),
-				strings.HasPrefix(path, "dashu-identity/internal/provider"):
+			case strings.HasPrefix(path, "github.com/dashu-ai-lab/dashu-identity/internal/pgstore"),
+				strings.HasPrefix(path, "github.com/dashu-ai-lab/dashu-identity/internal/provider"):
 				violations = append(violations, "反向依赖："+path)
 			case path == "database/sql", strings.HasPrefix(path, "github.com/jackc/pgx"):
 				violations = append(violations, "DB 驱动进领域："+path)
@@ -40,13 +40,13 @@ func redLineViolations(role string, imports []string, body string) []string {
 		}
 	case roleAdapter:
 		for _, path := range imports {
-			if strings.HasPrefix(path, "dashu-identity/cmd/") {
+			if strings.HasPrefix(path, "github.com/dashu-ai-lab/dashu-identity/cmd/") {
 				violations = append(violations, "适配层反向依赖宿主："+path)
 			}
 		}
 	case roleRoot:
 		for _, path := range imports {
-			if strings.HasPrefix(path, "dashu-identity/internal/provider/") {
+			if strings.HasPrefix(path, "github.com/dashu-ai-lab/dashu-identity/internal/provider/") {
 				violations = append(violations, "演示适配器进生产装配："+path)
 			}
 		}
@@ -134,7 +134,8 @@ func TestArchitectureRedLineCounterexamples(t *testing.T) {
 		want string
 	}{
 		{"反向依赖注入", roleDomain,
-			"package identity\nimport \"dashu-identity/internal/pgstore\"\n", "反向依赖"},
+			"package identity\nimport " +
+				"\"github.com/dashu-ai-lab/dashu-identity/internal/pgstore\"\n", "反向依赖"},
 		{"DB 驱动进领域", roleDomain,
 			"package identity\nimport \"database/sql\"\n", "DB 驱动进领域"},
 		{"pgx 连接池进领域", roleDomain,
@@ -142,7 +143,9 @@ func TestArchitectureRedLineCounterexamples(t *testing.T) {
 		{"演示适配器进生产装配", roleRoot,
 			"package main\nfunc demo() { configureLocalOIDC() }\n", "演示适配器进生产装配"},
 		{"演示提供方导入生产根", roleRoot,
-			"package main\nimport \"dashu-identity/internal/provider/localoidc\"\n", "演示适配器进生产装配"},
+			"package main\nimport " +
+				"\"github.com/dashu-ai-lab/dashu-identity/internal/provider/localoidc\"\n",
+			"演示适配器进生产装配"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

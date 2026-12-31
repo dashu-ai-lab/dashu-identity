@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 6.2 的领域用例只覆盖机制层不变量与四类反例，不联库、不注册候选路由。

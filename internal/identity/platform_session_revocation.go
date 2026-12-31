@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDPS-06 承接平台会话原生退出的机制层不变量。

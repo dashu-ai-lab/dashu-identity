@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDCD-02 承接网关凭证兑换与续签的机制层不变量。

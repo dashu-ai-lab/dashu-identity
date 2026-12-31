@@ -16,9 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
-	"dashu-identity/internal/identity"
 )
 
 const Environment = "local-managed"

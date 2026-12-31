@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 6.5 的静态接线断言：专用授权证书、严格报文、双字段目标回执、

@@ -26,10 +26,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
-	"dashu-identity/internal/identity"
 )
 
 // Use actual TLS, signed device proofs, production HTTP handlers and a real

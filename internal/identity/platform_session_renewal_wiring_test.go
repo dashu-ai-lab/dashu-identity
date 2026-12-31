@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 5.4 的静态接线断言：会话串行单次轮换、绝对截止不变、短窗恢复、

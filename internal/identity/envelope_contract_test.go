@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 三字段信封与六位错误码的契约断言：静态核对编号来源与状态等式，运行时核对响应。

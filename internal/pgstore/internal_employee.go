@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // InternalEmployeeAuthority is the database-backed employee authority for an

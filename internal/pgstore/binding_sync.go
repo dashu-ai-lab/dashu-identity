@@ -6,9 +6,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 
-	"dashu-identity/internal/identity"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Dedicated ingestion connection and role. No employee profile or authorization data.

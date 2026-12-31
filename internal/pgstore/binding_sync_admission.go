@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDTA-06／设计 D5、D14 实现目录同步机制的身份库事务适配口径。

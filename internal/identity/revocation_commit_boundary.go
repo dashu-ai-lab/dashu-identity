@@ -3,7 +3,7 @@ package identity
 import (
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDRE-02／IDRE-03 承接原子撤权事实、发件箱与在线验权点边界。

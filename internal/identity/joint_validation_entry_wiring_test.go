@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 8.2 的静态接线断言：入口脚本、机制层登记、正式路由台账与门禁状态只读一致性。

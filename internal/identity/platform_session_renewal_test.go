@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDPS-05 的表驱动反例：单次轮换与绝对截止不变、短窗恢复、

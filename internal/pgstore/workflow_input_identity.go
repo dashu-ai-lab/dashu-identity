@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // WorkflowInputIdentity 只持有限权读取连接。可信部署方独立登记证书和短期凭据，

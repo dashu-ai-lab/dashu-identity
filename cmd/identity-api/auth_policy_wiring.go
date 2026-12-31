@@ -3,8 +3,8 @@ package main
 import (
 	"database/sql"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/pgstore"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/pgstore"
 )
 
 // PolicyManagementDependencies carries the external authorities that the

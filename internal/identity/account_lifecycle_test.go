@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDTA-05 的表驱动反例：五类原语、修订／代次分离、重置撤权与解锁终态。

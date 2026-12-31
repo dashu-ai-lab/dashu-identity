@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 func verifyRefreshLifecycle(t *testing.T, ctx context.Context, db *sql.DB, login *Login, store, replica *SessionExchange) {

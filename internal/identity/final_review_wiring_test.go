@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 8.4 的静态复核断言：六类冲突、GATE_PENDING 台账、SQL 命名裁决、

@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDPS-03 承接平台会话兑换的机制层不变量。

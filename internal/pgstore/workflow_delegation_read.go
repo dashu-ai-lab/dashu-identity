@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // WorkflowDelegationReads 只读已签发的原事实，连接身份不需看到命令键或写入委托。

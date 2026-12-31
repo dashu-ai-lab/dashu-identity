@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDTA-04 承接 passwordLogin 的正式准入口径，不改试点候选装配。

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // Issuance shares the existing platform token format and absolute expiry.

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDCD-03 承接网关令牌双次时点核验的机制层不变量。

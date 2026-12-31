@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDPS-07／IDCA-01 的表驱动反例：十项候选装配点默认关闭、

@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"testing"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 func TestConfigureTaskVerificationPeer(t *testing.T) {

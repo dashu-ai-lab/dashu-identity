@@ -15,11 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/provider/wecom"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/provider/wecom"
 )
 
 // Uses a disposable database, never the application tables. The test login never

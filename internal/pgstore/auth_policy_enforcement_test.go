@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/provider/wecom"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/provider/wecom"
 )
 
 func TestPostgresPolicySourceRevocation(t *testing.T) {

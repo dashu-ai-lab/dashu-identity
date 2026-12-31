@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDTA-05 承接默认个人租户密码账号的五类管理原语口径。

@@ -16,9 +16,9 @@ import (
 	"syscall"
 	"time"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/pgstore"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/pgstore"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // runWorkflowInputMode 不复用登录、员工委托或 Worker 监听；任何其他显式模式均冲突。

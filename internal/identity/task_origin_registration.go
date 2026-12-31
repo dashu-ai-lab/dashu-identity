@@ -3,7 +3,7 @@ package identity
 import (
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDCD-05 承接任务来源登记与不可变 origin_ref 的机制层不变量。

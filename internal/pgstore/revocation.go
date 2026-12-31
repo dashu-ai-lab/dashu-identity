@@ -8,9 +8,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 
-	"dashu-identity/internal/identity"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // RevocationStore commits the unified revocation fact and outbox entry in one

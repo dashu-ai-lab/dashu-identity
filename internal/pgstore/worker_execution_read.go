@@ -10,7 +10,7 @@ import (
 	"errors"
 	"time"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // WorkerExecutionReadIssuer is internal to Identity. The reader certificate

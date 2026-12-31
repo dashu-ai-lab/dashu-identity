@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 7.1 的领域用例只覆盖机制层不变量与授权证据反例，不联库、不注册候选路由。

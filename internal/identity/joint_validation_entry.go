@@ -3,7 +3,7 @@ package identity
 import (
 	"strings"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDHA-07 与 04 §3.1 只交付可重复联调入口的机制层不变量。

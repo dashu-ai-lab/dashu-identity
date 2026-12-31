@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDTA-02 的表驱动反例：企业租户来源锁定、expected_revision 与策略写前置条件。

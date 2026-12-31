@@ -3,7 +3,7 @@ package identity
 import (
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 7.3 的领域用例只覆盖机制层不变量与事件投递反例，不联库、不注册候选路由。

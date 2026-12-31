@@ -3,7 +3,7 @@ package main
 import (
 	"errors"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDTA-01／IDTA-07 登记服务端可信的租户边界与六层隔离口径。

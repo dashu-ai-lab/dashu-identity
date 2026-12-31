@@ -13,7 +13,7 @@ import (
 	"errors"
 	"time"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // WorkflowCredentials 使用专用恢复密钥。生产必须分别传入签发与只读数据库角色。

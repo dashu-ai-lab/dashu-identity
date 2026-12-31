@@ -62,7 +62,7 @@ def check_framework(files: list[Path]) -> list[str]:
         text = path.read_text(encoding="utf-8")
         name = path.relative_to(ROOT).as_posix() if ROOT in path.parents else str(path)
         for match in CROSS_MODULE.findall(text):
-            if "dashu-identity/internal/platform/specconst" not in match:
+            if "github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst" not in match:
                 issues.append(f"{name} 跨 module 导入 {match}")
         if SECOND_FRAMEWORK.search(text):
             issues.append(f"{name} 出现第二套错误框架")

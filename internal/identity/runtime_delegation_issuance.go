@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDCD-01 承接运行委托签发的机制层不变量。

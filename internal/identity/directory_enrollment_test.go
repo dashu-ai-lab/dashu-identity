@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDTA-03 的表驱动反例：四元组来源键、权威目录成员键与失败关闭发码闸门。

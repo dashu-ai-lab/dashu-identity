@@ -3,7 +3,7 @@ package identity
 import (
 	"strings"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDCD-06／IDCD-07 承接工作负载分受众与凭据脱敏的机制层不变量。

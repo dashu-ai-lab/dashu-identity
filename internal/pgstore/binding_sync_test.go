@@ -10,11 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/directorycheckpoint"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
-	"dashu-identity/internal/directorycheckpoint"
-	"dashu-identity/internal/identity"
 )
 
 type directoryJournalFixture func(context.Context, directorycheckpoint.Scope, int64) (directorycheckpoint.JournalEntry, bool, error)

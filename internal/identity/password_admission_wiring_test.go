@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 4.4 的静态接线断言：固定成本材料、同成本虚拟校验、四维漏斗与密码脱敏。

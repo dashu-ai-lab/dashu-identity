@@ -3,7 +3,7 @@ package identity
 import (
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDPS-07／IDCA-01 承接企业 Web 会话候选的隔离装配口径。

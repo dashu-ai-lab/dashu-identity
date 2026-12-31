@@ -20,10 +20,11 @@ import (
 	"syscall"
 	"time"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/pgstore"
-	"dashu-identity/internal/platform/specconst"
-	"dashu-identity/internal/provider/wecom"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/pgstore"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/provider/wecom"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )

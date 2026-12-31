@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 生产组合根的固定输入集中声明；证书路径借用仓内普通文件，不写 .pem 夹具。

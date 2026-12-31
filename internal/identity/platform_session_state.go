@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDPS-04 承接平台会话状态与只读查询的机制层不变量。

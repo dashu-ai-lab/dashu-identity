@@ -3,8 +3,8 @@ package main
 import (
 	"errors"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件是生产组合根的窄端口装配点，只接受部署层显式提供的真实适配器。

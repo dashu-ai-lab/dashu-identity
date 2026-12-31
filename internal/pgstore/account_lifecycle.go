@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDTA-05 在同一事务内实现账号生命周期原语的原子提交。

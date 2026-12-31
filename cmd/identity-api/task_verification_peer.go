@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 const taskVerifyPinEnv = "IDENTITY_TASK_VERIFY_CLIENT_CERT_SHA256"

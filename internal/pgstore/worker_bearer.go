@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"time"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // WorkerBearerAuthority reads a current fact from the primary identity DB.

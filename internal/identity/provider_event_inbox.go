@@ -3,7 +3,7 @@ package identity
 import (
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDRE-05 承接厂商事件收件箱与目录对账的机制层不变量。

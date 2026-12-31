@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // Policy-aware login instances and policy writers must share the same primary

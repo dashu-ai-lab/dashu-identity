@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDCA-05 的表驱动反例：键域、规范化摘要、重复先验权与原键查证。

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 const pgDebugWorkflow = "10000000-0000-4000-8000-000000000001"

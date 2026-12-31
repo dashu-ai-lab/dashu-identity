@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDTA-01／IDTA-07 的表驱动反例：唯一个人租户、企业连接、环境与跨租户隔离。

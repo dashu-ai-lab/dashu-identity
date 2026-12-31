@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 
-	"dashu-identity/internal/identity"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // These tests execute the candidate SQL functions through the HTTP backend

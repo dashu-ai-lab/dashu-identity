@@ -14,8 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/pgstore"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/pgstore"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )

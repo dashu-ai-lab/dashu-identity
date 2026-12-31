@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // attachWorkflowDebug 只在显式试点开关启用时构建处理器。

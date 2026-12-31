@@ -1,4 +1,4 @@
-module dashu-identity
+module github.com/dashu-ai-lab/dashu-identity
 
 go 1.24.0
 

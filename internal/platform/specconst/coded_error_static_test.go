@@ -27,7 +27,8 @@ func TestStaticGateRejectsCounterexamples(t *testing.T) {
 			"package fixture\nfunc f() int { return 999001 }\n",
 			"未登记六位码"},
 		{"合规带码错误",
-			"package fixture\nimport s \"dashu-identity/internal/platform/specconst\"\n" +
+			"package fixture\nimport s " +
+				"\"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst\"\n" +
 				"func f() error { return s.Fail(s.CodeManagedConfigError, \"\", nil) }\n",
 			""},
 	}

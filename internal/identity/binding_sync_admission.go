@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDTA-06／设计 D5、D14 承接目录同步事件的机制层准入不变量。

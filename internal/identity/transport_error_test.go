@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDCA-08 传输层取码映射的表驱动反例：裸错误收敛、跨层沿用原码、原因链不外泄。

@@ -14,18 +14,18 @@
 
 条件：一次性 PostgreSQL + `IDENTITY_TEST_POSTGRES_DSN`，并需由测试责任域给出与 `database/<库名>/schema.sql` 对齐的可复验迁移／授权夹具；当前为**阻塞／模拟级缺失，未验证**。
 
-`internal/pgstore/binding_sync_test.go:161`
-`internal/pgstore/login_test.go:58`
-`internal/pgstore/login_test.go:88`
+`internal/pgstore/binding_sync_test.go:162`
+`internal/pgstore/login_test.go:59`
+`internal/pgstore/login_test.go:89`
 `internal/pgstore/password_receipt_test.go:71`
-`internal/pgstore/password_session_role_test.go:31`
-`internal/pgstore/session_exchange_test.go:663`
-`internal/pgstore/session_source_test.go:20`
-`internal/pgstore/worker_bearer_test.go:68`
-`internal/pgstore/worker_bearer_test.go:210`
-`internal/pgstore/worker_bearer_test.go:576`
-`internal/pgstore/worker_execution_read_test.go:540`
-`internal/pgstore/worker_execution_read_test.go:575`
+`internal/pgstore/password_session_role_test.go:32`
+`internal/pgstore/session_exchange_test.go:664`
+`internal/pgstore/session_source_test.go:21`
+`internal/pgstore/worker_bearer_test.go:69`
+`internal/pgstore/worker_bearer_test.go:211`
+`internal/pgstore/worker_bearer_test.go:577`
+`internal/pgstore/worker_execution_read_test.go:541`
+`internal/pgstore/worker_execution_read_test.go:576`
 
 ## 二类：`candidate/*.sql` 引用（44 行）
 
@@ -46,33 +46,33 @@
 `internal/pgstore/internal_employee_test.go:70`
 `internal/pgstore/internal_employee_test.go:101`
 `internal/pgstore/internal_employee_test.go:126`
-`internal/pgstore/login_test.go:126`
-`internal/pgstore/login_test.go:305`
+`internal/pgstore/login_test.go:127`
+`internal/pgstore/login_test.go:306`
 `internal/pgstore/password_receipt_test.go:13`
 `internal/pgstore/password_receipt_test.go:14`
 `internal/pgstore/password_receipt_test.go:62`
-`internal/pgstore/password_session_http_test.go:39`
 `internal/pgstore/password_session_http_test.go:40`
-`internal/pgstore/password_session_role_test.go:14`
+`internal/pgstore/password_session_http_test.go:41`
 `internal/pgstore/password_session_role_test.go:15`
-`internal/pgstore/password_sessions_test.go:19`
+`internal/pgstore/password_session_role_test.go:16`
 `internal/pgstore/password_sessions_test.go:20`
-`internal/pgstore/password_sessions_test.go:116`
+`internal/pgstore/password_sessions_test.go:21`
 `internal/pgstore/password_sessions_test.go:117`
+`internal/pgstore/password_sessions_test.go:118`
 `internal/pgstore/task_login_origin_test.go:23`
 `internal/pgstore/task_login_origin_test.go:89`
 `internal/pgstore/task_login_origin_test.go:116`
 `internal/pgstore/task_login_origin_test.go:117`
 `internal/pgstore/usage_report_http_test.go:21`
 `internal/pgstore/usage_report_http_test.go:22`
-`internal/pgstore/worker_bearer_test.go:56`
-`internal/pgstore/worker_bearer_test.go:195`
-`internal/pgstore/worker_bearer_test.go:562`
+`internal/pgstore/worker_bearer_test.go:57`
+`internal/pgstore/worker_bearer_test.go:196`
+`internal/pgstore/worker_bearer_test.go:563`
 `internal/pgstore/worker_delegation_issuer_test.go:17`
 `internal/pgstore/worker_delegation_issuer_test.go:18`
-`internal/pgstore/worker_execution_read_test.go:51`
-`internal/pgstore/worker_execution_read_test.go:53`
+`internal/pgstore/worker_execution_read_test.go:52`
 `internal/pgstore/worker_execution_read_test.go:54`
+`internal/pgstore/worker_execution_read_test.go:55`
 `internal/pgstore/workflow_debug_test.go:121`
 `internal/pgstore/workflow_debug_test.go:122`
 
@@ -80,12 +80,12 @@
 
 条件：`IDENTITY_TEST_BINARY`／`IDENTITY_TEST_CONTROL_BINARY`、`IDENTITY_TEST_LOGIN_SOURCE_DIR`、`IDENTITY_TEST_POSTGRES_DSN`、`TASK_TEST_POSTGRES_DSN`，以及 `governance/dashu-governance` 外部检出；本 module 无 `internal/task-coordinator` 包，属于**阻塞／真实组件集成证据缺失，未验证**。
 
-`internal/pgstore/password_session_http_test.go:747`
-`internal/pgstore/session_exchange_test.go:347`
-`internal/pgstore/worker_bearer_test.go:461`
-`internal/pgstore/worker_execution_read_test.go:38`
-`internal/pgstore/worker_execution_read_test.go:290`
-`internal/provider/localoidc/process_test.go:104`
+`internal/pgstore/password_session_http_test.go:748`
+`internal/pgstore/session_exchange_test.go:348`
+`internal/pgstore/worker_bearer_test.go:462`
+`internal/pgstore/worker_execution_read_test.go:39`
+`internal/pgstore/worker_execution_read_test.go:291`
+`internal/provider/localoidc/process_test.go:105`
 
 ## 事故与未恢复项（必须显式登记）
 

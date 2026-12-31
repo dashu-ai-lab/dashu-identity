@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // Renew a local session using the same generation rotation, consumed-token

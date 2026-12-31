@@ -24,10 +24,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"golang.org/x/oauth2"
-	"dashu-identity/internal/identity"
 )
 
 func TestIdentityProcessCallback(t *testing.T) {

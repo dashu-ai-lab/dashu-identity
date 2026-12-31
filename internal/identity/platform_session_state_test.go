@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDPS-04 的表驱动反例：终态不复活、只读三字段、旧令牌拒绝、

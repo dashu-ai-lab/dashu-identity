@@ -8,8 +8,8 @@ import (
 	"errors"
 	"strings"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDTA-03／设计 D5 在身份库事务内实现首次入驻原子建档。

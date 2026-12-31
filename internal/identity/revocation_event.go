@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"strings"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDRE-04 承接撤权事件信封、发件箱投递与消费方去重的机制层不变量。

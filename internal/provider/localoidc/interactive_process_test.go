@@ -16,8 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"dashu-identity/internal/identity"
 )
 
 func TestInteractiveIdentityProcess(t *testing.T) {

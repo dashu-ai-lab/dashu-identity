@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDPS-05 承接平台会话刷新的机制层不变量。

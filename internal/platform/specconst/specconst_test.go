@@ -143,7 +143,8 @@ func TestNoSecondErrorFramework(t *testing.T) {
 		}
 		text := string(content)
 		for _, match := range crossModule.FindAllString(text, -1) {
-			if !strings.Contains(match, "dashu-identity/internal/platform/specconst") {
+			if !strings.Contains(match,
+				"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst") {
 				t.Errorf("%s 出现跨 module 导入 %s", path, match)
 			}
 		}

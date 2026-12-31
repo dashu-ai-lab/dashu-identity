@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"time"
 
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/provider/wecom"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/provider/wecom"
 )
 
 // LoginOptions keeps the established native callback and requires a device key on every transaction.

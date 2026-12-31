@@ -28,13 +28,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dashu-ai-lab/dashu-identity/internal/directorycheckpoint"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/provider/wecom"
+
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
-	"dashu-identity/internal/directorycheckpoint"
-	"dashu-identity/internal/identity"
-	"dashu-identity/internal/provider/wecom"
 )
 
 func readyExchange(t *testing.T, ctx context.Context, store *Login, proof identity.SessionProof) identity.SessionExchangeInput {

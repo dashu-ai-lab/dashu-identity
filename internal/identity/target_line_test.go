@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDCA-06／IDCA-07 的表驱动反例：目标/试点线规分离与三种职责分离。

@@ -10,7 +10,7 @@ import (
 	"errors"
 	"time"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 // WorkerDelegationIssuer 只写 Identity 本域的单模型委托事实。

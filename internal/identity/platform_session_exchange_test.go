@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDPS-03 的表驱动反例：兑换码复用、code_verifier、七字段会话

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 type testPolicyStore struct{}

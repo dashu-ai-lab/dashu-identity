@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDPS-01／IDPS-02 的表驱动反例：非法回环、重复授权读取、回调重放、

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDPS-01／IDPS-02 承接桌面登录事务的机制层不变量。

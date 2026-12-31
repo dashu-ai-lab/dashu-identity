@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"dashu-identity/internal/identity"
+	"github.com/dashu-ai-lab/dashu-identity/internal/identity"
 )
 
 const sharedAuthPolicyLock = `SELECT pg_advisory_xact_lock_shared(

@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDCA-06／IDCA-07 把目标线规与试点线规分离，并把 mTLS 服务身份、

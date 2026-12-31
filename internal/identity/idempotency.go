@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 本文件按 IDCA-05 与 D9 集中处理幂等键域、规范化摘要与重复先验权。

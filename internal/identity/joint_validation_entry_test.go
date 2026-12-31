@@ -3,7 +3,7 @@ package identity
 import (
 	"testing"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // 8.2 的领域用例只覆盖可重复联调入口的机制层不变量与反例，不联库、不发真实请求。

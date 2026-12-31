@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"dashu-identity/internal/platform/specconst"
+	"github.com/dashu-ai-lab/dashu-identity/internal/platform/specconst"
 )
 
 // IDTA-04 的表驱动反例：租户前置核验、四类统一失败、四维限流与密码脱敏。
