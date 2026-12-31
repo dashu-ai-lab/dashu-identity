@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"time"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 const (
@@ -40,7 +40,9 @@ type SessionExchange struct {
 // Every replica for the scope needs the same key. Rotating it without retaining
 // the previous version closes old recovery windows, but does not mint again.
 func NewSessionExchange(login *Login, recoveryKey []byte) (*SessionExchange, error) {
-	if login == nil || login.DB == nil || login.Environment == "" || login.Tenant == "" || login.Connection == "" || login.Corp == "" || login.App == "" || len(recoveryKey) != 32 {
+	if login == nil || login.DB == nil || login.Environment == "" || login.Tenant == "" ||
+		login.Connection == "" || login.Corp == "" || login.App == "" || login.providerName() == "" ||
+		len(recoveryKey) != 32 {
 		return nil, errExchangeConfiguration
 	}
 	block, err := aes.NewCipher(recoveryKey)
@@ -67,7 +69,7 @@ func (s *SessionExchange) Exchange(ctx context.Context, in identity.SessionExcha
 		return empty, identity.ErrCredentialInvalid
 	}
 	sc := s.scope
-	tx, err := sc.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	tx, err := sc.beginLoginOperation(ctx)
 	if err != nil {
 		return empty, err
 	}
@@ -86,19 +88,19 @@ func (s *SessionExchange) Exchange(ctx context.Context, in identity.SessionExcha
 	}
 	// A directory update and issuance are serialized on the binding row. The
 	// current employee must still be the one found during provider verification.
-	var binding sql.NullTime
-	err = tx.QueryRowContext(ctx, `SELECT identity_auth.lock_active_employee_binding($1,$2,$3,$4,$5,$6,$7)`, sc.Environment, sc.Tenant, sc.Connection, sc.Corp, sc.App, l.subject, l.employee).Scan(&binding)
+	bindingUntil, err := sc.lockEmployeeBinding(ctx, tx, l.subject, l.employee)
 	if err != nil {
 		return empty, err
 	}
-	if !binding.Valid {
-		return empty, identity.ErrIdentityDenied
-	}
-	bindingUntil := binding.Time
-	// The binding lock is held here. Reject pending codes from before a
-	// disable/re-enable (including a gap in authoritative verification).
+	// With the binding lock held, reject callbacks from before a verification gap.
 	var eligible bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM identity_login_transaction l JOIN identity_employee_binding b ON b.environment_ref=l.environment_ref AND b.tenant_id=l.tenant_id AND b.connection_id=l.connection_id AND b.provider='wecom' AND b.provider_tenant_id=l.provider_tenant_id AND b.provider_app_id=l.provider_app_id AND b.provider_subject_id=l.provider_subject_id AND b.employee_id=l.employee_id WHERE l.id=$1 AND l.created_at IS NOT NULL AND (b.invalid_before IS NULL OR l.created_at>b.invalid_before))`, in.TransactionID).Scan(&eligible)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM identity_login_transaction l JOIN identity_employee_binding b ON b.environment_ref=l.environment_ref
+ AND b.tenant_id=l.tenant_id AND b.connection_id=l.connection_id AND b.provider=$2
+ AND b.provider_tenant_id=l.provider_tenant_id AND b.provider_app_id=l.provider_app_id
+ AND b.provider_subject_id=l.provider_subject_id AND b.employee_id=l.employee_id
+ WHERE l.id=$1 AND l.created_at IS NOT NULL AND (b.invalid_before IS NULL OR l.created_at>b.invalid_before)
+ )`, in.TransactionID, sc.providerName()).Scan(&eligible)
 	if err != nil {
 		return empty, err
 	}
@@ -116,6 +118,15 @@ func (s *SessionExchange) Exchange(ctx context.Context, in identity.SessionExcha
 		}
 		return out, nil
 	}
+	return s.issueSession(ctx, tx, in, l, bindingUntil, keyDigest)
+}
+
+func (s *SessionExchange) issueSession(
+	ctx context.Context, tx *sql.Tx, in identity.SessionExchangeInput, l loginForExchange,
+	bindingUntil time.Time, keyDigest []byte,
+) (identity.PlatformSession, error) {
+	var empty identity.PlatformSession
+	sc := s.scope
 	now, err := checkExchangeTime(ctx, tx, in.Proof, l, bindingUntil)
 	if err != nil {
 		return empty, err

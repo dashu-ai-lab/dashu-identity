@@ -197,6 +197,22 @@ func (a *GovernanceWorkerTasks) ResolveWorkerTask(ctx context.Context, h WorkerH
 	}
 	var v governanceWorkerConfig
 	keys := []string{"effective_runtime_config_ref", "base_runtime_config_ref", "model_resource_ref", "logical_model_id", "runtime_resources", "dependency_refs", "binding_fences", "engine", "execution_mode", "project_ref", "environment_ref", "lane_key", "binding_generation_ref", "preview_expires_at"}
+	// Governance includes the locked plan for v2 configurations. Identity
+	// only consumes the authorization projection; the Worker validates the full plan.
+	var configFields map[string]json.RawMessage
+	if json.Unmarshal(raw, &configFields) != nil {
+		return CurrentWorkerTask{}, bad
+	}
+	if plan, present := configFields["harness_plan"]; present {
+		var version struct {
+			Schema int `json:"schema_version"`
+		}
+		if !workerFields(plan, &version, "schema_version", "runtime_profile_ref", "platform_prompt_ref",
+			"enterprise_template_ref", "template_vars", "builtin_tool_keys", "artifact_fences") || version.Schema != 1 {
+			return CurrentWorkerTask{}, bad
+		}
+		keys = append(keys, "harness_plan")
+	}
 	if !workerFields(raw, &v, keys...) {
 		return CurrentWorkerTask{}, bad
 	}
@@ -305,7 +321,78 @@ func (a *GovernanceGatewayPolicy) CheckWorkerGatewayPolicy(ctx context.Context, 
 	if !h.valid() || !t.matches(h, in.Fence.WorkerClaim) || t.Fence != in.Fence || !t.allows(in.Target) || !runtimeIDs(t.Employee, in.Audience, in.Credential, f.Delegation, f.Policy) || !govProject(t.Project, t.Project) || in.Proof != h.Proof || f.Delegation == t.Bootstrap || !f.Expires.After(time.Now()) || f.Expires.After(t.Expires) {
 		return WorkerGatewayDecision{}, WorkerRuntimeFault(403001)
 	}
-	input := map[string]any{"tenant_ref": h.Tenant, "environment_ref": h.Environment, "lane_key": h.Lane, "worker_ref": h.Instance, "holder_proof_ref": h.Proof, "employee_id": t.Employee, "project_ref": t.Project, "task_id": in.Fence.Task, "attempt_id": in.Fence.Attempt, "claim_id": in.Fence.Claim, "epoch": in.Fence.Epoch, "effective_runtime_config_ref": in.Fence.Config, "target_kind": in.Target.Kind, "resource_ids": append([]string{}, in.Target.Resources...), "audience": in.Audience, "credential_id": in.Credential, "delegation_ref": f.Delegation, "expected_policy_revision": f.Policy}
+	return a.authorize(ctx, h, t, in.Target, in.Audience, "", in.Credential, f.Delegation, f.Policy, f.Expires)
+}
+
+// GovernanceWorkerExecutionPolicy reuses the pinned Identity-to-Governance channel.
+// Audience comes from deployment, not the Worker request or a fabricated credential.
+type GovernanceWorkerExecutionPolicy struct {
+	client   *GovernanceGatewayPolicy
+	audience string
+}
+
+func NewGovernanceWorkerExecutionPolicy(
+	origin string, ca []byte, cert tls.Certificate, audience string,
+) (*GovernanceWorkerExecutionPolicy, error) {
+	if !runtimeIDs(audience) {
+		return nil, WorkerRuntimeFault(503002)
+	}
+	client, err := NewGovernanceGatewayPolicy(origin, ca, cert)
+	if err != nil {
+		return nil, err
+	}
+	return &GovernanceWorkerExecutionPolicy{client, audience}, nil
+}
+
+func (a *GovernanceWorkerExecutionPolicy) AuthorizeWorkerTarget(
+	ctx context.Context, h WorkerHolder, t CurrentWorkerTask, check WorkerPolicyCheck,
+) (WorkerPolicyDecision, error) {
+	if a == nil || a.client == nil {
+		return WorkerPolicyDecision{}, WorkerRuntimeFault(503002)
+	}
+	if !h.valid() || !t.matches(h, t.Fence.WorkerClaim) || !t.allows(check.Target) ||
+		check.Target.Kind != runtimeModel || len(t.MCPResources) != 0 || !runtimeIDs(t.Employee) ||
+		!govProject(t.Project, t.Project) || !validWorkerPolicyCheck(check, t.Bootstrap) {
+		return WorkerPolicyDecision{}, WorkerRuntimeFault(403001)
+	}
+	d, err := a.client.authorize(ctx, h, t, check.Target, a.audience, check.Mode,
+		check.PriorCredential, check.Delegation, check.ExpectedRevision, t.Expires)
+	return WorkerPolicyDecision{AuthorizationRef: d.Authorization, Revision: d.Policy}, err
+}
+
+func validWorkerPolicyCheck(c WorkerPolicyCheck, bootstrap string) bool {
+	if c.Mode == workerPolicyIssue {
+		return c.Delegation == "" && c.ExpectedRevision == "" && c.PriorCredential == ""
+	}
+	if !runtimeIDs(c.Delegation, c.ExpectedRevision) || c.Delegation == bootstrap {
+		return false
+	}
+	return (c.Mode == "EXCHANGE" && c.PriorCredential == "") ||
+		(c.Mode == "RENEW" && runtimeIDs(c.PriorCredential))
+}
+
+func (a *GovernanceGatewayPolicy) authorize(
+	ctx context.Context, h WorkerHolder, t CurrentWorkerTask, target WorkerTarget,
+	audience, phase, credential, delegation, revision string, expires time.Time,
+) (WorkerGatewayDecision, error) {
+	input := map[string]any{
+		"tenant_ref": h.Tenant, "environment_ref": h.Environment, "lane_key": h.Lane,
+		"worker_ref": h.Instance, "holder_proof_ref": h.Proof, "employee_id": t.Employee, "project_ref": t.Project,
+		"task_id": t.Fence.Task, "attempt_id": t.Fence.Attempt, "claim_id": t.Fence.Claim, "epoch": t.Fence.Epoch,
+		"effective_runtime_config_ref": t.Fence.Config, "target_kind": target.Kind,
+		"resource_ids": append([]string{}, target.Resources...), "audience": audience,
+		"credential_id": credential, "delegation_ref": delegation, "expected_policy_revision": revision,
+	}
+	if phase != "" {
+		input["phase"] = phase
+	}
+	return a.checkDecision(ctx, input, revision, expires)
+}
+
+func (a *GovernanceGatewayPolicy) checkDecision(
+	ctx context.Context, input map[string]any, revision string, expires time.Time,
+) (WorkerGatewayDecision, error) {
+	bad := WorkerRuntimeFault(503002)
 	body, e := json.Marshal(input)
 	if e != nil {
 		return WorkerGatewayDecision{}, bad
@@ -315,7 +402,7 @@ func (a *GovernanceGatewayPolicy) CheckWorkerGatewayPolicy(ctx context.Context, 
 		return WorkerGatewayDecision{}, bad
 	}
 	rid := hex.EncodeToString(requestID[:])
-	ctx, cancel := context.WithDeadline(ctx, f.Expires)
+	ctx, cancel := context.WithDeadline(ctx, expires)
 	defer cancel()
 	req, e := http.NewRequestWithContext(ctx, http.MethodPost, a.origin+"/internal/v1/worker-runtime-authorizations", bytes.NewReader(body))
 	if e != nil {
@@ -352,14 +439,15 @@ func (a *GovernanceGatewayPolicy) CheckWorkerGatewayPolicy(ctx context.Context, 
 	if d1.Decode(&want) != nil || d2.Decode(&got) != nil || !reflect.DeepEqual(want, got) {
 		return WorkerGatewayDecision{}, bad
 	}
-	if result.Policy != f.Policy {
+	if revision != "" && result.Policy != revision {
 		return WorkerGatewayDecision{}, WorkerRuntimeFault(403001)
 	}
-	if ctx.Err() != nil || !f.Expires.After(time.Now()) {
+	if ctx.Err() != nil || !expires.After(time.Now()) {
 		return WorkerGatewayDecision{}, WorkerRuntimeFault(409001)
 	}
 	return WorkerGatewayDecision{Authorization: result.Authorization, Policy: result.Policy}, nil
 }
 
 var _ WorkerGatewayPolicy = (*GovernanceGatewayPolicy)(nil)
+var _ WorkerExecutionPolicy = (*GovernanceWorkerExecutionPolicy)(nil)
 var _ WorkerTaskAuthority = (*GovernanceWorkerTasks)(nil)

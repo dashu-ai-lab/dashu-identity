@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 // WorkerCredentialIssuer issues opaque, short-lived Worker credentials. Use it

@@ -32,9 +32,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
-	"identity-api/internal/directorycheckpoint"
-	"identity-api/internal/identity"
-	"identity-api/internal/provider/wecom"
+	"dashu-identity/internal/directorycheckpoint"
+	"dashu-identity/internal/identity"
+	"dashu-identity/internal/provider/wecom"
 )
 
 func readyExchange(t *testing.T, ctx context.Context, store *Login, proof identity.SessionProof) identity.SessionExchangeInput {
@@ -54,7 +54,10 @@ func readyExchange(t *testing.T, ctx context.Context, store *Login, proof identi
 	if err != nil {
 		t.Fatal(err)
 	}
-	subject := identity.SubjectKey{Provider: "wecom", ProviderTenantID: store.Corp, ProviderAppID: store.App, ProviderSubjectID: "user1"}
+	subject := identity.SubjectKey{
+		Provider: store.providerName(), ProviderTenantID: store.Corp, ProviderAppID: store.App,
+		ProviderSubjectID: "user1",
+	}
 	completed, err := store.Complete(ctx, claim, subject, "employee")
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +345,7 @@ func taskBFFFixture(t *testing.T, store *SessionExchange, accessToken string) (f
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "go", "test", "-race", "-count=1", "-v", "-run", "^TestPostgresControlTaskWire$", "./internal/task-coordinator")
-		cmd.Dir = "../../../../governance/governance-api"
+		cmd.Dir = "../../../../governance/dashu-governance"
 		cmd.Env = append(os.Environ(),
 			"TASK_TEST_CONTROL_WIRE=1",
 			"TASK_TEST_POSTGRES_DSN="+os.Getenv("IDENTITY_TEST_POSTGRES_DSN"),

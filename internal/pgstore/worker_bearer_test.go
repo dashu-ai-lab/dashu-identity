@@ -28,7 +28,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 func assertWorkerBearerFault(t *testing.T, err error, code identity.WorkerRuntimeFault) {
@@ -278,6 +278,8 @@ func startIdentityCoordinationPilot(t *testing.T, dsn, ownerDSN, bearer, proof s
 		"IDENTITY_WORKER_PILOT_CLIENT_CA_FILE=" + writePilotFixture(t, dir, "governance.pem", clientPEM),
 		"IDENTITY_WORKER_PILOT_CLIENT_CERT_SHA256=" + hex.EncodeToString(pin[:]),
 	}
+	// This regression must exercise the original mode regardless of the caller environment.
+	env = append(env, "IDENTITY_WORKER_EXECUTION_READ_POSTGRES_DSN=")
 	args := []string{"-worker-coordination-pilot", "-listen", "127.0.0.1:0"}
 	denied := exec.CommandContext(ctx, bin, args...)
 	denied.Env = append(append(os.Environ(), env...), "IDENTITY_WORKER_PILOT_POSTGRES_DSN="+ownerDSN)
@@ -298,7 +300,7 @@ func startIdentityCoordinationPilot(t *testing.T, dsn, ownerDSN, bearer, proof s
 			t.Fatal(err)
 		}
 		path := writePilotFixture(t, t.TempDir(), "coordination.json", string(raw))
-		runGovernanceCoordinationProbe(t, path)
+		runCoordinationProbes(t, path, code)
 	}
 }
 
@@ -434,22 +436,35 @@ func testWorkerCoordinationWirePG(t *testing.T, v WorkerBearerAuthority, bearer,
 		if err := os.WriteFile(path, raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		runGovernanceCoordinationProbe(t, path)
+		runCoordinationProbes(t, path, code)
 	}
 }
 
-func runGovernanceCoordinationProbe(t *testing.T, path string) {
+func runCoordinationProbes(t *testing.T, path string, code int) {
+	t.Helper()
+	// 同一套验真事实覆盖历史消费者和目标任务中心，避免把协议迁移误判为已部署。
+	for _, tc := range []struct{ name, dir string }{
+		{"legacy", "../../../../governance/dashu-governance"},
+		{"task", "../../../../task/dashu-task"},
+	} {
+		t.Run(tc.name+"/"+strconv.Itoa(code), func(t *testing.T) {
+			runCoordinationProbe(t, tc.dir, path)
+		})
+	}
+}
+
+func runCoordinationProbe(t *testing.T, dir, path string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "-v",
 		"-run", "^TestIdentityWorkerRuntimeAgainstIdentityFixture$", "./internal/task-coordinator")
-	cmd.Dir = "../../../../governance/governance-api"
-	// The consumer has HTTPS client credentials only, not a database connection.
+	cmd.Dir = dir
+	// 消费方仅使用 HTTPS 测试身份，不获得 Identity 数据库连接配置。
 	cmd.Env = append(os.Environ(), "WORKER_COORDINATION_WIRE_FIXTURE="+path, "IDENTITY_TEST_POSTGRES_DSN=")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestIdentityWorkerRuntimeAgainstIdentityFixture") {
-		t.Fatalf("cross-process Governance probe failed: %v\n%s", err, out)
+		t.Fatalf("cross-process coordination probe failed: %v\n%s", err, out)
 	}
 }
 

@@ -1,0 +1,279 @@
+openapi: 3.1.0
+info:
+  title: Identity desktop login and session pilot
+  version: 1.0.0-pilot
+  description: >-
+    设备密钥绑定的桌面会话分支及已启用的默认个人租户密码入口。不是企业 Web 契约。
+    厂商回调按连接单独登记，本文件不发布未冻结的厂商报文。
+    路径匹配但方法未声明时返回无正文 405，并携带 Allow、X-Request-ID、Cache-Control: no-store；未知路径不返回 405。
+paths:
+  /api/v1/identity/login-providers:
+    get:
+      operationId: listLoginProviders
+      parameters:
+        - {name: tenant_hint, in: query, schema: {$ref: '#/components/schemas/Id'}, description: 仅筛选，不是租户证明。}
+      responses:
+        '200':
+          description: 当前部署公开的登录连接。
+          headers: &diagnosticHeaders
+            X-Request-ID: {required: true, schema: {type: string}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [items, next_cursor]
+                        properties:
+                          next_cursor: {type: 'null'}
+                          items:
+                            type: array
+                            maxItems: 50
+                            items: {$ref: '#/components/schemas/Provider'}
+        default: {$ref: '#/components/responses/Failure'}
+  /api/v1/identity/login-transactions:
+    post:
+      operationId: createLoginTransaction
+      description: 原生公钥指纹不是设备受管证明。原键同参只恢复原有效事务。
+      parameters: [{$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '201':
+          description: 已创建登录事务。
+          headers:
+            <<: *diagnosticHeaders
+            Location: {$ref: '#/components/headers/Location'}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [login_transaction_id, authorization_url, expires_at]
+                        properties:
+                          login_transaction_id: {$ref: '#/components/schemas/Id'}
+                          authorization_url: {type: string, format: uri}
+                          expires_at: {$ref: '#/components/schemas/Time'}
+        default: {$ref: '#/components/responses/Failure'}
+  /api/v1/identity/login-transactions/{login_transaction_id}/authorization:
+    get:
+      operationId: redirectToProvider
+      parameters:
+        - {name: login_transaction_id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: launch_ticket, in: query, required: true, schema: {type: string}, description: 短期启动凭据，不记录。}
+      responses:
+        '302':
+          description: 跳转到已登记的企业身份提供方；无正文。
+          headers:
+            <<: *diagnosticHeaders
+            Location: {$ref: '#/components/headers/Location'}
+            Referrer-Policy: {schema: {const: no-referrer}}
+        default:
+          description: 试点处理器返回空正文，不承诺目标契约的安全 HTML 错误页。
+          headers:
+            <<: *diagnosticHeaders
+            Referrer-Policy: {schema: {const: no-referrer}}
+  /api/v1/identity/password-sessions:
+    post:
+      operationId: passwordLogin
+      description: 仅当前部署的默认个人租户；不接受企业租户或回退到个人租户。
+      parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Proof'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tenant_id, account, password]
+              properties:
+                tenant_id: {$ref: '#/components/schemas/Id'}
+                account: {type: string, minLength: 1, maxLength: 128}
+                password: {type: string, format: password}
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        default: {$ref: '#/components/responses/Failure'}
+  /api/v1/identity/session-exchanges:
+    post:
+      operationId: exchangePlatformSession
+      description: 一次性消费，绑定原生公钥；原请求同键只在有效恢复窗重取，不重复签发。
+      parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Proof'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [login_transaction_id, exchange_code, code_verifier]
+              properties:
+                login_transaction_id: {$ref: '#/components/schemas/Id'}
+                exchange_code: {type: string, format: password}
+                code_verifier: {type: string, pattern: '^[A-Za-z0-9._~-]{43,128}$'}
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        default: {$ref: '#/components/responses/Failure'}
+  /api/v1/identity/sessions/{session_id}:
+    parameters: [{$ref: '#/components/parameters/SessionId'}]
+    get:
+      operationId: getPlatformSession
+      security: [{platformBearer: []}]
+      responses:
+        '200':
+          description: 查询自身有效会话，不返回凭据。
+          headers: *diagnosticHeaders
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [session_id, status, session_expires_at]
+                        properties:
+                          session_id: {$ref: '#/components/schemas/Id'}
+                          status: {const: active}
+                          session_expires_at: {$ref: '#/components/schemas/Time'}
+        '401': {$ref: '#/components/responses/BearerFailure'}
+        default: {$ref: '#/components/responses/Failure'}
+    delete:
+      operationId: revokePlatformSession
+      description: 仅退出当前会话；没有持久回执不得显示服务端已退出。
+      security: [{platformBearer: []}]
+      parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Proof'}]
+      responses:
+        '200':
+          description: 持久撤销回执，或原请求在恢复窗内的回执。
+          headers: *diagnosticHeaders
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [session_id, revoked_at]
+                        properties:
+                          session_id: {$ref: '#/components/schemas/Id'}
+                          revoked_at: {$ref: '#/components/schemas/Time'}
+        '401': {$ref: '#/components/responses/BearerFailure'}
+        default: {$ref: '#/components/responses/Failure'}
+  /api/v1/identity/sessions/{session_id}/renewals:
+    parameters: [{$ref: '#/components/parameters/SessionId'}]
+    post:
+      operationId: renewPlatformSession
+      description: 轮换刷新凭证，不延长绝对截止；不使用平台访问令牌。受管权威接线另行验收。
+      parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Proof'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token: {type: string, format: password}
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        default: {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    platformBearer: {type: http, scheme: bearer}
+  parameters:
+    Key: {name: Idempotency-Key, in: header, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,128}$'}}
+    Proof: {name: DPoP, in: header, required: true, schema: {type: string}, description: 对当前请求的原生持有证明，不记录。}
+    SessionId: {name: session_id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+  headers:
+    Location: {required: true, schema: {type: string, format: uri-reference}}
+  responses:
+    Session:
+      description: 平台原生会话七字段；只交给 Rust 原生层。
+      headers: *diagnosticHeaders
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Success'}
+              - properties:
+                  data: {$ref: '#/components/schemas/PlatformSession'}
+    Failure:
+      description: HTTP 错误，具体状态及登记错误码以主契约对应接口为准。
+      headers: *diagnosticHeaders
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    BearerFailure:
+      description: Bearer 缺失或无效；已确认无效或过期时可附 invalid_token。
+      headers:
+        <<: *diagnosticHeaders
+        WWW-Authenticate: {required: true, schema: {type: string}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Id: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,128}$'}
+    Time: {type: string, format: date-time}
+    ProofDigest: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+    Provider:
+      type: object
+      additionalProperties: false
+      required: [connection_id, provider, display_name, login_enabled]
+      properties:
+        connection_id: {$ref: '#/components/schemas/Id'}
+        provider: {type: string, description: 当前部署登记的来源；隔离联调来源不可用于正式企业租户。}
+        display_name: {type: string, minLength: 1, maxLength: 80}
+        login_enabled: {type: boolean}
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [connection_id, code_challenge, redirect_uri, client_state, device_key_thumbprint]
+      properties:
+        connection_id: {$ref: '#/components/schemas/Id'}
+        code_challenge: {$ref: '#/components/schemas/ProofDigest'}
+        redirect_uri: {type: string, format: uri, description: '只允许 http://127.0.0.1:{1024–65535}/identity/callback。'}
+        client_state: {$ref: '#/components/schemas/Id'}
+        device_key_thumbprint: {$ref: '#/components/schemas/ProofDigest'}
+    PlatformSession:
+      type: object
+      additionalProperties: false
+      required: [session_id, access_token, refresh_token, token_type, access_expires_at, refresh_expires_at, session_expires_at]
+      properties:
+        session_id: {$ref: '#/components/schemas/Id'}
+        access_token: {type: string, format: password}
+        refresh_token: {type: string, format: password}
+        token_type: {const: Bearer}
+        access_expires_at: {$ref: '#/components/schemas/Time'}
+        refresh_expires_at: {$ref: '#/components/schemas/Time'}
+        session_expires_at: {$ref: '#/components/schemas/Time'}
+    Success:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {type: string}
+        data: {type: object}
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, minimum: 400000, maximum: 599999}
+        message: {type: string}
+        data: {type: 'null'}

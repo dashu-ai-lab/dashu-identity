@@ -54,9 +54,12 @@ func VerifyPKCE(challenge, verifier string) bool {
 // are not a source of authority. This key must be uniquely indexed in storage.
 type SubjectKey struct{ Provider, ProviderTenantID, ProviderAppID, ProviderSubjectID string }
 
+// LocalTestProvider identifies an internal binding scope, not a public provider enum value.
+const LocalTestProvider = "local-test"
+
 func (k SubjectKey) Valid() bool {
 	switch k.Provider {
-	case "wecom", "dingtalk", "feishu":
+	case "wecom", "dingtalk", "feishu", LocalTestProvider:
 	default:
 		return false
 	}

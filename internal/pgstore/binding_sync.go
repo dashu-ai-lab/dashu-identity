@@ -6,7 +6,9 @@ import (
 	"errors"
 	"time"
 
-	"identity-api/internal/identity"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"dashu-identity/internal/identity"
 )
 
 // Dedicated ingestion connection and role. No employee profile or authorization data.
@@ -80,6 +82,11 @@ func (s *BindingSync) SyncBinding(ctx context.Context, in identity.BindingSnapsh
 	_, err = tx.ExecContext(ctx, `UPDATE identity_employee_binding SET active=$5,verified_until=$6,source_revision=$7,invalid_before=CASE WHEN $8 THEN $9 ELSE invalid_before END
  WHERE environment_ref=$1 AND provider='wecom' AND provider_tenant_id=$2 AND provider_app_id=$3 AND provider_subject_id=$4`, s.Environment, s.Corp, s.App, in.SubjectID, in.Active, in.VerifiedUntil, in.Revision, discontinuity, now)
 	if err != nil {
+		// 候选管理禁用优先于目录快照；不能把被拒更新报成已生效。
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "ck_identity_binding_management_disabled" {
+			return out, identity.ErrIdentityDenied
+		}
 		return out, err
 	}
 	if discontinuity {

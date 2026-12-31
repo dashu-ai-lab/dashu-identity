@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
-	"identity-api/internal/directorycheckpoint"
-	"identity-api/internal/identity"
+	"dashu-identity/internal/directorycheckpoint"
+	"dashu-identity/internal/identity"
 )
 
 type directoryJournalFixture func(context.Context, directorycheckpoint.Scope, int64) (directorycheckpoint.JournalEntry, bool, error)
@@ -34,7 +34,7 @@ func TestPostgresDirectoryCheckpoint(t *testing.T) {
 	}
 	role := "checkpoint_" + identity.NewLoginSecret()
 	quoted := pgx.Identifier{role}.Sanitize()
-	if _, err := admin.ExecContext(ctx, "CREATE ROLE "+quoted+" NOLOGIN; GRANT USAGE ON SCHEMA directory_delivery TO "+quoted+"; GRANT SELECT, INSERT, UPDATE(last_confirmed_position) ON directory_delivery.binding_checkpoint TO "+quoted); err != nil {
+	if _, err := admin.ExecContext(ctx, "CREATE ROLE "+quoted+" NOLOGIN; GRANT USAGE ON SCHEMA employee_org_sync TO "+quoted+"; GRANT SELECT, INSERT, UPDATE(last_confirmed_position) ON employee_org_sync.binding_checkpoint TO "+quoted); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -126,7 +126,7 @@ func TestPostgresDirectoryCheckpoint(t *testing.T) {
 	if found := read(newSource(dbB, other)); found.Snapshot != first {
 		t.Fatal("environment checkpoint leaked across scope")
 	}
-	for _, q := range []string{`DELETE FROM directory_delivery.binding_checkpoint`, `UPDATE directory_delivery.binding_checkpoint SET tenant_id='other'`, `CREATE TABLE directory_delivery.probe (id int)`} {
+	for _, q := range []string{`DELETE FROM employee_org_sync.binding_checkpoint`, `UPDATE employee_org_sync.binding_checkpoint SET tenant_id='other'`, `CREATE TABLE employee_org_sync.probe (id int)`} {
 		var pe *pgconn.PgError
 		if _, err := dbA.ExecContext(ctx, q); !errors.As(err, &pe) || pe.Code != "42501" {
 			t.Fatalf("checkpoint role exceeded write scope for %q: %v", q, err)

@@ -1,0 +1,251 @@
+openapi: 3.1.0
+info:
+  title: Identity P0-BG TaskBFF and task origin
+  version: 1.0.0-review
+  description: >-
+    身份契约 §3.4.3a、§3.4.4、§3.5 目标线规，未上线、未联验。仅用于原生员工后台交办。
+    各次请求需使用不同且预登记的 mTLS 服务身份；仅由可信对端和环境选择目标档，不按正文降级。
+    路径匹配但方法不支持时，入口返回无正文 405，携带 Allow、X-Request-ID、Cache-Control: no-store；未知路径不返回 405。
+    全部请求禁止查询参数，JSON 正文上限 8192 字节，含未知或重复键应拒绝；禁止记录秘密。
+paths:
+  /internal/v1/identity/task-bff-credentials:
+    post:
+      operationId: issueTaskBFFCredentials
+      description: >-
+        控制面专用 mTLS；原生会话有效且当前动作已核对才可签发，不得交给浏览器或写入任务记录。
+        有效期取 30 秒与原会话访问凭据剩余期限的较早者。不受理任务、不使用 Idempotency-Key。
+        原生会话正常换代后只可用当前代重签；旧凭据对不可用于恢复。
+      x-task-handoff:
+        method: POST
+        path: /internal/v1/tasks
+        transport: 控制面直连任务中心的登记 mTLS
+        required-headers:
+          Authorization: Bearer <service_token>
+          X-Task-Delegation: <delegation>
+        source: 由 BFF 丢弃外部委托头并重建；不转发平台凭据
+        exclusion: 不用于 GET /internal/v1/task-operations/{operation_id}
+      security: [{controlPlaneIssuer: []}]
+      parameters: [{$ref: '#/components/parameters/Trace'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IssueRequest'}
+      responses:
+        '200':
+          description: 成对签发短期任务凭据，不是任务受理或业务授权。
+          headers: &diagnosticHeaders
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IssueResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/InvalidCredential'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /internal/v1/identity/task-bff-credential-verifications:
+    post:
+      operationId: verifyTaskBFFCredentials
+      description: >-
+        任务中心专用只读 mTLS。逐次在线核对成对凭据、原会话代次、当前权威和动作。
+        无业务副作用，不用 Idempotency-Key，不可缓存许可或将成功推定为来源登记已完成。
+      security: [{taskReadVerifier: []}]
+      parameters: [{$ref: '#/components/parameters/Trace'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VerifyRequest'}
+      responses:
+        '200':
+          description: 当前身份投影，不是业务许可；access_expires_at 是原平台访问凭据截止。
+          headers: *diagnosticHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VerifyResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/InvalidCredential'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /internal/v1/identity/task-login-origins:
+    post:
+      operationId: recordTaskLoginOrigin
+      description: >-
+        Task Authority 专用登记 mTLS，不接受只读对端。校验原会话和动作，环境、租户、员工输入仅作一致性断言。
+        按可信范围内同一 task_id 和不可变来源恢复，不用 Idempotency-Key。先重新验权，同源仅回原引用，异源不得覆盖。
+        首次登记前任务中心须持久绑定原请求、原会话和稳定 task_id，未决不可领取。
+        任务中心匹配并持久保存原样 origin_ref 后才能提交队列可见性。丢回执或重启只按原任务原来源核对；
+        同会话仅正常换代可以新签凭据恢复，换会话或原会话被撤销不恢复未决写入。
+      security: [{taskOriginWriter: []}]
+      parameters: [{$ref: '#/components/parameters/Trace'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OriginRequest'}
+      responses:
+        '200':
+          description: 返回已持久化的同一任务与来源引用，不授予任何查询或执行权限。
+          headers: *diagnosticHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OriginResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/InvalidCredential'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '409':
+          description: 已授权且可披露的来源绑定冲突；保留原事实，不换来源。
+          headers: *diagnosticHeaders
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Failure'}
+                  - {properties: {code: {const: 409001}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    controlPlaneIssuer: {type: mutualTLS, description: 仅控制面任务凭据签发调用方}
+    taskReadVerifier: {type: mutualTLS, description: 仅任务中心只读验真调用方}
+    taskOriginWriter: {type: mutualTLS, description: 仅 Task Authority 来源登记调用方}
+  parameters:
+    Trace:
+      name: traceparent
+      in: header
+      required: false
+      description: 仅接续可信 mTLS 上游的有效 W3C 上下文；否则重建，不用于身份或幂等。
+      schema: {type: string}
+  headers:
+    RequestId: {required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+    NoStore: {required: true, schema: {const: no-store}}
+  responses:
+    BadRequest:
+      description: 格式、缺字段或值越界；修正请求。
+      headers: *diagnosticHeaders
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Failure'}
+              - {properties: {code: {enum: [400001, 400002, 400003]}}}
+    InvalidCredential:
+      description: 应用层凭据无效或确认过期；mTLS 握手失败没有 HTTP 响应，凭据在 JSON 中故无 Bearer 挑战。
+      headers: *diagnosticHeaders
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Failure'}
+              - {properties: {code: {enum: [401001, 401002]}}}
+    Denied:
+      description: 已确认对端、动作、受众、主体或作用域不匹配；不得降级。
+      headers: *diagnosticHeaders
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Failure'}
+              - {properties: {code: {const: 403001}}}
+    Unavailable:
+      description: 存储或必要权威不可用；不返回放行，写入未知仅按原坐标查证。
+      headers: *diagnosticHeaders
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Failure'}
+              - {properties: {code: {enum: [503001, 503002]}}}
+  schemas:
+    Id: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,128}$'}
+    Time: {type: string, format: date-time, description: 以 UTC RFC 3339 返回}
+    Secret: {type: string, minLength: 1}
+    IssueRequest:
+      type: object
+      additionalProperties: false
+      required: [access_token, audience, action]
+      properties:
+        access_token: {$ref: '#/components/schemas/Secret', writeOnly: true}
+        audience: {const: taskBff}
+        action: {const: BACKGROUND_TASK_SUBMIT}
+    VerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [service_token, delegation, audience, action]
+      properties:
+        service_token: {$ref: '#/components/schemas/Secret', writeOnly: true}
+        delegation: {$ref: '#/components/schemas/Secret', writeOnly: true}
+        audience: {const: taskBff}
+        action: {const: BACKGROUND_TASK_SUBMIT}
+    OriginRequest:
+      type: object
+      additionalProperties: false
+      required: [service_token, delegation, audience, action, task_id, tenant_id, environment_ref, employee_id]
+      properties:
+        service_token: {$ref: '#/components/schemas/Secret', writeOnly: true}
+        delegation: {$ref: '#/components/schemas/Secret', writeOnly: true}
+        audience: {const: taskBff}
+        action: {const: BACKGROUND_TASK_SUBMIT}
+        task_id: {$ref: '#/components/schemas/Id', not: {enum: ['.', '..']}}
+        tenant_id: {$ref: '#/components/schemas/Id'}
+        environment_ref: {$ref: '#/components/schemas/Id'}
+        employee_id: {$ref: '#/components/schemas/Id'}
+    Failure:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, minimum: 400000, maximum: 599999}
+        message: {type: string, minLength: 1}
+        data: {type: 'null'}
+    IssueResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {const: success}
+        data:
+          type: object
+          additionalProperties: false
+          required: [service_token, delegation, audience, action, expires_at]
+          properties:
+            service_token: {$ref: '#/components/schemas/Secret'}
+            delegation: {$ref: '#/components/schemas/Secret'}
+            audience: {const: taskBff}
+            action: {const: BACKGROUND_TASK_SUBMIT}
+            expires_at: {$ref: '#/components/schemas/Time'}
+    VerifyResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {const: success}
+        data:
+          type: object
+          additionalProperties: false
+          required: [session_id, employee_id, tenant_id, environment_ref, audience, action, access_expires_at, device_thumbprint]
+          properties:
+            session_id: {$ref: '#/components/schemas/Id'}
+            employee_id: {$ref: '#/components/schemas/Id'}
+            tenant_id: {$ref: '#/components/schemas/Id'}
+            environment_ref: {$ref: '#/components/schemas/Id'}
+            audience: {const: taskBff}
+            action: {const: BACKGROUND_TASK_SUBMIT}
+            access_expires_at: {$ref: '#/components/schemas/Time'}
+            device_thumbprint: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: 绑定的原生密钥标识，不证明设备受管}
+    OriginResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {const: success}
+        data:
+          type: object
+          additionalProperties: false
+          required: [task_id, origin_ref]
+          properties:
+            task_id: {$ref: '#/components/schemas/Id', not: {enum: ['.', '..']}}
+            origin_ref: {$ref: '#/components/schemas/Id'}

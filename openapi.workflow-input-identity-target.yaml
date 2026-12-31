@@ -1,0 +1,166 @@
+openapi: 3.1.0
+info:
+  title: 大树工作流输入身份核验接口（联合评审稿）
+  version: 1.0.0-review.1
+  description: >-
+    Identity 权威域的 INPUT_READ 目标机器契约，补齐归档机器稿未定义的业务 Schema。
+    保留一个私有路径，通过受信任务中心 mTLS 客户端身份区分 DEBUG 与 RELEASE 档案；
+    不代表实际受众、证书及部署登记已经批准，不开放新路由或凭据签发接口。
+security:
+  - taskVerifierMTLS: []
+paths:
+  /internal/v1/identity/workflow-input-verifications:
+    post:
+      operationId: verifyWorkflowInputIdentity
+      description: >-
+        只允许登记的任务中心核验客户端通过 TLS 1.3 mTLS 调用。
+        先确定唯一受信用途档，再校验实际 Engine 叶证书摘要及短期凭据。
+        不接受用户或调用方自报用途、受众、租户、身份、员工委托或额外认证头。
+        无 Query、幂等键；请求体最多 4096 UTF-8 字节，严格拒绝重复键。
+        每次读主库，返回前核对现时登记、持有者、凭据及证书；不缓存、不续期。
+        成功只证明服务身份，不授予输入或节点执行权限。
+        握手失败无 HTTP 响应；路径匹配但方法不支持返回 405，无正文。
+      x-contract-status: JOINT_REVIEW_REQUIRED
+      x-review-profile-selection:
+        source: registered-task-client-mTLS
+        profiles: [DEBUG, RELEASE]
+        audience-registration: PENDING
+        reject-legacy-or-cross-profile-fallback: true
+      x-request-max-bytes: 4096
+      x-max-credential-lifetime-seconds: 300
+      parameters:
+        - name: X-Request-ID
+          in: header
+          schema: {type: string}
+        - name: traceparent
+          in: header
+          schema: {type: string}
+        - name: tracestate
+          in: header
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InputIdentityPeerRequest'}
+      responses:
+        '200':
+          description: 已核验的同档服务身份；消费方必须校验预期受众、证书及剩余有效期。
+          headers: &responseHeaders
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InputIdentityPeer200'}
+        '400':
+          description: 非法线规（包括缺字段、非规范编码、额外字段和超限），无身份数据。
+          headers: *responseHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InputIdentityPeer400'}
+        '403':
+          description: 已知无效、错档、错绑、未生效、过期或撤权，无身份数据。
+          headers: *responseHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InputIdentityPeer403'}
+        '405':
+          description: 已匹配路径的方法不支持，无正文。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            Allow: {required: true, schema: {const: POST}}
+        '503':
+          description: 必要权威事实不可取得，不伪装为已知拒绝，无身份数据。
+          headers: *responseHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InputIdentityPeer503'}
+components:
+  securitySchemes:
+    taskVerifierMTLS:
+      type: mutualTLS
+      description: 两套互斥的预登记任务中心核验客户端身份；不可由普通 HTTP 头替代。
+  headers:
+    RequestId:
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+    NoStore:
+      required: true
+      schema: {const: no-store}
+  schemas:
+    InputIdentityPeerRequest:
+      type: object
+      additionalProperties: false
+      required: [input_bearer, certificate_thumbprint]
+      properties:
+        input_bearer:
+          type: string
+          minLength: 43
+          maxLength: 43
+          writeOnly: true
+          pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+        certificate_thumbprint: &thumbprint
+          type: string
+          minLength: 64
+          maxLength: 64
+          pattern: '^[0-9a-f]{64}$'
+    InputIdentityPeer200:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, const: 0}
+        message: {type: string}
+        data:
+          type: object
+          required: [tenant_id, environment_ref, engine_ref, audience, certificate_thumbprint, expires_at]
+          properties:
+            tenant_id: &ref
+              type: string
+              minLength: 1
+              maxLength: 128
+              pattern: '^[A-Za-z0-9_.:-]+$'
+            environment_ref: *ref
+            engine_ref: *ref
+            audience: *ref
+            certificate_thumbprint: *thumbprint
+            expires_at:
+              type: string
+              format: date-time
+              pattern: '(Z|\+00:00)$'
+          additionalProperties: false
+    InputIdentityPeer400:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, const: 400001}
+        message: {type: string}
+        data: {type: 'null'}
+    InputIdentityPeer403:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, const: 403001}
+        message: {type: string}
+        data: {type: 'null'}
+    InputIdentityPeer503:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, const: 503002}
+        message: {type: string}
+        data: {type: 'null'}
+
+x-w1-joint-review:
+  status: candidate-not-enabled
+  sourceSection: Identity API §3.4.2a
+  activePathUnchanged: true
+  selection: 仅按经验证的任务中心 mTLS 对端选择独立用途；不按正文、凭据内容或失败选择
+  testAudiences:
+    DEBUG: dashu-task:INPUT_READ:DEBUG
+    RELEASE: dashu-task:INPUT_READ:RELEASE
+  productionRegistration: pending

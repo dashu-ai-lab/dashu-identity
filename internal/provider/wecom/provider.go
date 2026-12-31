@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 const browserEndpoint = "https://open.work.weixin.qq.com/wwopen/sso/qrConnect"

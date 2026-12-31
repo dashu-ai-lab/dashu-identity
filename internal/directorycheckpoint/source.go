@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"sync"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 type Scope struct {
@@ -72,7 +72,7 @@ func (s *Source) NextBindingReplay(ctx context.Context) (identity.BindingReplayI
 	// Discard a potentially ambiguous confirmation and re-read durable progress.
 	s.pending = pendingAdvance{}
 	var after int64
-	err := s.db.QueryRowContext(ctx, `SELECT last_confirmed_position FROM directory_delivery.binding_checkpoint
+	err := s.db.QueryRowContext(ctx, `SELECT last_confirmed_position FROM employee_org_sync.binding_checkpoint
 WHERE tenant_id=$1 AND environment_ref=$2 AND connection_id=$3`, s.scope.TenantID, s.scope.EnvironmentRef, s.scope.ConnectionID).Scan(&after)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return identity.BindingReplayItem{}, false, err
@@ -102,11 +102,11 @@ func (s *Source) ConfirmBindingReplay(ctx context.Context, ref string) error {
 	var res sql.Result
 	var err error
 	if p.from == 0 {
-		res, err = s.db.ExecContext(ctx, `INSERT INTO directory_delivery.binding_checkpoint
+		res, err = s.db.ExecContext(ctx, `INSERT INTO employee_org_sync.binding_checkpoint
 (tenant_id,environment_ref,connection_id,last_confirmed_position) VALUES($1,$2,$3,$4)
 ON CONFLICT (tenant_id,environment_ref,connection_id) DO NOTHING`, s.scope.TenantID, s.scope.EnvironmentRef, s.scope.ConnectionID, p.through)
 	} else {
-		res, err = s.db.ExecContext(ctx, `UPDATE directory_delivery.binding_checkpoint SET last_confirmed_position=$5
+		res, err = s.db.ExecContext(ctx, `UPDATE employee_org_sync.binding_checkpoint SET last_confirmed_position=$5
 WHERE tenant_id=$1 AND environment_ref=$2 AND connection_id=$3 AND last_confirmed_position=$4`, s.scope.TenantID, s.scope.EnvironmentRef, s.scope.ConnectionID, p.from, p.through)
 	}
 	if err != nil {

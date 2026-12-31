@@ -130,13 +130,95 @@ func TestGovernanceGatewayPolicyReadback(t *testing.T) {
 	}
 }
 
+func TestGovernanceWorkerExecutionPolicy(t *testing.T) {
+	h := WorkerHolder{"tenant", "env", "lane", "worker", "proof"}
+	cfg := WorkerRef{"config", "v1", "sha256:" + strings.Repeat("a", 64)}
+	task := CurrentWorkerTask{Tenant: h.Tenant, Environment: h.Environment, Lane: h.Lane,
+		Instance: h.Instance, Mode: "BACKGROUND", Bootstrap: "bootstrap", Employee: "employee",
+		Fence:   WorkerFence{WorkerClaim{"task", "attempt", "claim", 2}, cfg},
+		Expires: time.Now().Add(time.Minute), Model: cfg, MCPResources: []string{}}
+	target := WorkerTarget{Kind: runtimeModel, Config: cfg}
+	for _, tc := range []struct {
+		name, phase, credential, delegation, revision, returned string
+		code                                                    WorkerRuntimeFault
+	}{
+		{"issue", "ISSUE", "", "", "", "revision-b", 0},
+		{"exchange", "EXCHANGE", "", "delegation", "revision-a", "revision-a", 0},
+		{"renew", "RENEW", "credential", "delegation", "revision-a", "revision-a", 0},
+		{"stale-exchange", "EXCHANGE", "", "delegation", "revision-a", "revision-b", 403001},
+		{"stale-renew", "RENEW", "credential", "delegation", "revision-a", "revision-b", 403001},
+		{"changed-echo", "ISSUE", "", "", "", "revision-a", 503002},
+		{"denied", "ISSUE", "", "", "", "revision-a", 403001},
+		{"down", "ISSUE", "", "", "", "revision-a", 503002},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cert, pool := workerReadTestCert(t)
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var q map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&q); err != nil ||
+					q["phase"] != tc.phase || q["credential_id"] != tc.credential ||
+					q["delegation_ref"] != tc.delegation || q["expected_policy_revision"] != tc.revision ||
+					q["audience"] != "models" || q["employee_id"] != task.Employee ||
+					q["holder_proof_ref"] != h.Proof || r.Header.Get("Authorization") != "" ||
+					r.URL.Path != "/internal/v1/worker-runtime-authorizations" || len(r.TLS.VerifiedChains) == 0 {
+					t.Error("incorrect stage attestation", q, err)
+				}
+				w.Header().Set("X-Request-ID", r.Header.Get("X-Request-ID"))
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Cache-Control", "no-store")
+				if tc.name == "changed-echo" {
+					q["phase"] = "RENEW"
+				}
+				var data any = map[string]any{"request": q, "authorization_ref": "decision-a", "policy_revision": tc.returned}
+				code, message := 0, "success"
+				if tc.name == "denied" || tc.name == "down" {
+					code, message, data = int(tc.code), "failure", nil
+					w.WriteHeader(code / 1000)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message, "data": data})
+			}))
+			server.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, MinVersion: tls.VersionTLS13}
+			server.StartTLS()
+			defer server.Close()
+			ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+			adapter, err := NewGovernanceWorkerExecutionPolicy(server.URL, ca, cert, "models")
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := WorkerPolicyCheck{Target: target, Mode: tc.phase, PriorCredential: tc.credential,
+				Delegation: tc.delegation, ExpectedRevision: tc.revision}
+			got, err := adapter.AuthorizeWorkerTarget(context.Background(), h, task, check)
+			if tc.code == 0 {
+				if err != nil || got != (WorkerPolicyDecision{AuthorizationRef: "decision-a", Revision: tc.returned}) {
+					t.Fatal(got, err)
+				}
+			} else if err != tc.code || got != (WorkerPolicyDecision{}) {
+				t.Fatal(got, err, tc.code)
+			}
+		})
+	}
+	// Invalid stages must be rejected before a network call (client has no transport).
+	adapter := &GovernanceWorkerExecutionPolicy{client: &GovernanceGatewayPolicy{}, audience: "models"}
+	for _, bad := range []WorkerPolicyCheck{
+		{Target: target, Mode: "ISSUE", Delegation: "fake"},
+		{Target: target, Mode: "ISSUE", ExpectedRevision: "fake"},
+		{Target: target, Mode: "EXCHANGE", Delegation: "bootstrap", ExpectedRevision: "revision-a"},
+		{Target: target, Mode: "RENEW", Delegation: "delegation", ExpectedRevision: "revision-a"},
+		{Target: target, Mode: "EXCHANGE", Delegation: "delegation", ExpectedRevision: "revision-a", PriorCredential: "fake"},
+	} {
+		if got, err := adapter.AuthorizeWorkerTarget(context.Background(), h, task, bad); err != WorkerRuntimeFault(403001) || got != (WorkerPolicyDecision{}) {
+			t.Fatal(got, err)
+		}
+	}
+}
+
 func TestGovernanceWorkerTasksReadback(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		code  WorkerRuntimeFault
 		calls int
 	}{
-		{"live-claim-expired-preview", 0, 2}, {"wrong-instance", 409001, 1}, {"wrong-epoch", 409001, 1}, {"local-binding", 409001, 1}, {"expired-claim", 409001, 1}, {"changed-config", 409001, 2}, {"no-model-fence", 503002, 2}, {"malformed-resource", 503002, 2}, {"upstream-revoked", 403001, 2}, {"upstream-unauthenticated", 503002, 1}, {"redirect", 503002, 1}, {"wrong-request-id", 503002, 1},
+		{"live-claim-expired-preview", 0, 2}, {"null-plan", 503002, 2}, {"unknown-plan-version", 503002, 2}, {"wrong-instance", 409001, 1}, {"wrong-epoch", 409001, 1}, {"local-binding", 409001, 1}, {"expired-claim", 409001, 1}, {"changed-config", 409001, 2}, {"no-model-fence", 503002, 2}, {"malformed-resource", 503002, 2}, {"upstream-revoked", 403001, 2}, {"upstream-unauthenticated", 503002, 1}, {"redirect", 503002, 1}, {"wrong-request-id", 503002, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := WorkerHolder{"tenant", "env", "lane", "worker", "proof"}
@@ -210,6 +292,15 @@ func TestGovernanceWorkerTasksReadback(t *testing.T) {
 						t.Error("execution config coordinates mismatch")
 					}
 					payload = v
+					if tc.name == "null-plan" || tc.name == "unknown-plan-version" {
+						b := raw(v)
+						plan := `null`
+						if tc.name == "unknown-plan-version" {
+							plan = `{"schema_version":2,"runtime_profile_ref":{},"platform_prompt_ref":{},` +
+								`"enterprise_template_ref":null,"template_vars":{},"builtin_tool_keys":[],"artifact_fences":[]}`
+						}
+						payload = json.RawMessage(string(b[:len(b)-1]) + `,"harness_plan":` + plan + `}`)
+					}
 					if tc.name == "upstream-revoked" {
 						code, status, payload = 403001, 403, nil
 					}

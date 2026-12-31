@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -18,12 +19,19 @@ const Internal = "/internal/v1/identity"
 type Options struct {
 	Operations map[string]http.Handler
 	Internal   func(*http.Request, string) bool
+	// WorkflowIssue 只接收独立 Engine 对端，其签发请求不走 Worker 的授权回调。
+	WorkflowIssue    *WorkflowIssueEndpoint
+	WorkflowExchange *WorkflowExchangeEndpoint
 	// GatewayVerification owns its own peer authentication, not the generic internal callback.
 	GatewayVerification *GatewayVerificationEndpoint
+	// WorkflowVerification is the WORKFLOW VERIFY branch, selected only by the
+	// dedicated gateway TLS peer on the gateway-token-verifications route.
+	WorkflowVerification *WorkflowVerificationEndpoint
 	// VendorAllowed enables only the configured operation for this connection.
 	// The callback handler still authenticates the incoming provider request.
-	VendorAllowed  func(connectionID, operation string) bool
-	LoginProviders []LoginProvider
+	VendorAllowed          func(connectionID, operation string) bool
+	LoginProviders         []LoginProvider
+	LoginProviderAvailable func(context.Context, LoginProvider) (bool, error)
 }
 
 // TenantID is a presentation filter, not an authentication decision.
@@ -32,6 +40,7 @@ type LoginProvider struct {
 	ConnectionID string `json:"connection_id"`
 	Provider     string `json:"provider"`
 	DisplayName  string `json:"display_name"`
+	LoginEnabled bool   `json:"login_enabled"`
 }
 
 type route struct {
@@ -43,6 +52,7 @@ type route struct {
 
 var routes = []route{
 	{Public + "/login-providers", []string{"GET"}, []string{"listLoginProviders"}, false},
+	{Public + "/password-sessions", []string{"POST"}, []string{PasswordSessionOperation}, false},
 	{Public + "/login-transactions", []string{"POST"}, []string{"createLoginTransaction"}, false},
 	{Public + "/login-transactions/{login_transaction_id}/authorization", []string{"GET"}, []string{"redirectToProvider"}, true},
 	{Public + "/callbacks/{connection_id}", []string{"GET", "POST"}, []string{"completeProviderLoginGet", "completeProviderLoginPost"}, true},
@@ -53,11 +63,30 @@ var routes = []route{
 	{Internal + "/platform-session-verifications", []string{"POST"}, []string{PlatformVerificationOperation}, false},
 	{Internal + "/task-bff-credentials", []string{"POST"}, []string{TaskBFFIssue}, false},
 	{Internal + "/task-bff-credential-verifications", []string{"POST"}, []string{TaskBFFVerify}, false},
+	{Internal + "/resource-catalog-credentials", []string{"POST"}, []string{ResourceCatalogIssue}, false},
+	{Internal + "/resource-catalog-credential-verifications", []string{"POST"}, []string{ResourceCatalogVerify}, false},
+	{Internal + "/usage-report-credentials", []string{"POST"}, []string{UsageReportIssue}, false},
+	{Internal + "/usage-report-credential-verifications", []string{"POST"}, []string{UsageReportVerify}, false},
+	{Internal + "/workflow-draft-credentials", []string{"POST"}, []string{WorkflowDraftIssue}, false},
+	{Internal + "/workflow-draft-credential-verifications", []string{"POST"}, []string{WorkflowDraftVerify}, false},
+	{Internal + "/workflow-debug-credentials", []string{"POST"}, []string{WorkflowDebugIssue}, false},
+	{Internal + "/workflow-debug-credential-verifications", []string{"POST"}, []string{WorkflowDebugVerify}, false},
+	{Internal + "/workflow-debug-object-credentials", []string{"POST"}, []string{WorkflowDebugObjectIssue}, false},
+	{Internal + "/workflow-debug-object-credential-verifications", []string{"POST"}, []string{WorkflowDebugObjectVerify}, false},
+	{Internal + "/task-login-origins", []string{"POST"}, []string{TaskLoginOriginOperation}, false},
 	{Internal + "/connections/{connection_id}/employee-bindings/{provider_subject_id}", []string{"PUT"}, []string{BindingSyncOperation}, false},
 	{Internal + "/runtime-delegations", []string{"POST"}, []string{WorkerIssueOperation}, false},
 	{Internal + "/gateway-token-exchanges", []string{"POST"}, []string{WorkerExchangeOperation}, false},
 	{Internal + "/gateway-token-verifications", []string{"POST"}, []string{GatewayVerificationOperation}, false},
 	{Internal + "/revocations", []string{"POST"}, []string{"submitIdentityRevocation"}, false},
+	{Internal + "/auth-policies/{tenant_id}", []string{"GET", "PUT"}, []string{GetAuthPolicyOperation, PutAuthPolicyOperation}, false},
+	{Internal + "/accounts", []string{"POST"}, []string{"createInternalAccount"}, false},
+	{Internal + "/accounts/{account_id}", []string{"PATCH"}, []string{"updateInternalAccount"}, false},
+	{Internal + "/accounts/{account_id}/password-resets", []string{"POST"}, []string{"resetInternalAccountPassword"}, false},
+	{Internal + "/accounts/{account_id}/unlock", []string{"POST"}, []string{"unlockInternalAccount"}, false},
+	{Internal + "/accounts/{account_id}/disable", []string{"POST"}, []string{"disableInternalAccount"}, false},
+	{Internal + "/bindings", []string{"POST"}, []string{"createIdentityBinding"}, false},
+	{Internal + "/bindings/{binding_id}", []string{"DELETE"}, []string{"deleteIdentityBinding"}, false},
 	{Public + "/provider-events/{connection_id}", []string{"POST"}, []string{"receiveProviderIdentityEvent"}, true},
 }
 
@@ -95,9 +124,20 @@ func NewHandler(opts Options) http.Handler {
 			}
 			items := make([]LoginProvider, 0, len(providers))
 			for _, provider := range providers {
-				if hint := q.Get("tenant_hint"); hint == "" || hint == provider.TenantID {
-					items = append(items, provider)
+				if hint := q.Get("tenant_hint"); hint != "" && hint != provider.TenantID {
+					continue
 				}
+				if opts.LoginProviderAvailable != nil {
+					available, err := opts.LoginProviderAvailable(r.Context(), provider)
+					if err != nil {
+						writeJSON(w, 503, 503001, "login providers unavailable", nil)
+						return
+					}
+					if !available {
+						continue
+					}
+				}
+				items = append(items, provider)
 			}
 			if len(items) > 50 {
 				writeJSON(w, 500, 500002, "invalid provider configuration", nil)
@@ -119,6 +159,12 @@ func NewHandler(opts Options) http.Handler {
 		}
 		w.Header().Set("X-Request-ID", hex.EncodeToString(rid[:]))
 		w.Header().Set("Cache-Control", "no-store")
+		// Rebuild W3C context for untrusted callers; tracing never authorizes a route.
+		trace := rebuildTraceContext(r)
+		trace.Apply(r.Header)
+		r = r.WithContext(context.WithValue(r.Context(), traceContextKey{}, trace))
+		r, cancel := withBudget(r)
+		defer cancel()
 		// No redirects or multiple decoding of identity-bearing routes.
 		if r.URL.EscapedPath() != r.URL.Path {
 			writeJSON(w, 404, 404001, "not found", nil)
@@ -155,6 +201,14 @@ func NewHandler(opts Options) http.Handler {
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
+			if operation == WorkerIssueOperation && opts.WorkflowIssue.ownsPeer(r) {
+				opts.WorkflowIssue.ServeHTTP(w, r)
+				return
+			}
+			if operation == WorkerExchangeOperation && opts.WorkflowExchange.ownsPeer(r) {
+				opts.WorkflowExchange.ServeHTTP(w, r)
+				return
+			}
 			if operation == WorkerIssueOperation || operation == WorkerExchangeOperation {
 				// Correlation only; never used to identify or authorize the workload.
 				if ids := r.Header.Values("X-Request-ID"); len(ids) == 1 && identifier.MatchString(ids[0]) {
@@ -162,7 +216,16 @@ func NewHandler(opts Options) http.Handler {
 				}
 			}
 			if operation == GatewayVerificationOperation {
-				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+				if opts.WorkflowVerification.ownsPeer(r) {
+					opts.WorkflowVerification.ServeHTTP(w, r)
+					return
+				}
+				if opts.GatewayVerification == nil {
+					writeJSON(w, 503, 503002, "identity operation unavailable", nil)
+					return
+				}
+				// 入口按路径分档收紧，处理器内部更窄的限制仍各自保留。
+				r.Body = http.MaxBytesReader(w, r.Body, BodyLimitFor(r.URL.Path))
 				opts.GatewayVerification.ServeHTTP(w, r)
 				return
 			}
@@ -186,7 +249,7 @@ func NewHandler(opts Options) http.Handler {
 				writeJSON(w, 503, 503002, "identity operation unavailable", nil)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			r.Body = http.MaxBytesReader(w, r.Body, BodyLimitFor(r.URL.Path))
 			h.ServeHTTP(w, r)
 			return
 		}

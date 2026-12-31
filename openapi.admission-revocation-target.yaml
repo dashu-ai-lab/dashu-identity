@@ -1,0 +1,267 @@
+openapi: 3.1.0
+info:
+  title: Identity admission and revocation target review
+  version: 1.0.0-review
+  description: >-
+    仅覆盖主契约 §2.1、§2.2、§2.9、§4.1 的目标增量，未冻结、未部署。
+    不替换现行 binding-sync-pilot 或 platform-verification-pilot，不改变桌面七字段会话。
+    跨字段权威校验、目录顺序、在线撤权及真实装配须独立验收。
+    路径匹配但方法未声明时，入口返回无正文 405，含 Allow（仅列实际支持的方法）、
+    X-Request-ID 和 Cache-Control: no-store。未知路径不返回 405；网关提前拦截也保留这些语义。
+paths:
+  /internal/v1/identity/auth-policies/{tenant_id}:
+    parameters:
+      - {name: tenant_id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    get:
+      operationId: getAuthPolicy
+      security: [{managementMTLS: []}]
+      parameters: [{$ref: '#/components/parameters/Trace'}]
+      responses:
+        '200': {$ref: '#/components/responses/Policy'}
+        '400': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+    put:
+      operationId: putAuthPolicy
+      description: >-
+        同环境租户管理授权；同键异参 409/409002。
+        同键同参先重新授权，再返回原提交版本和快照，即使已有后续版本；GET 才返回当前生效策略。
+        无原回执且 expected_revision 不匹配返回 412/412001；仅版本匹配后的业务状态冲突返回 409/409001。
+        租户类型及目录实例由权威登记确定。
+      security: [{managementMTLS: []}]
+      parameters: [{$ref: '#/components/parameters/Trace'}, {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_revision, methods, allow_multi_source, directory_source, enrollment_mode, reason]
+              properties:
+                expected_revision: {type: integer, minimum: 0}
+                methods: {$ref: '#/components/schemas/Methods'}
+                allow_multi_source: {type: boolean}
+                directory_source: {$ref: '#/components/schemas/DirectorySource'}
+                enrollment_mode: {$ref: '#/components/schemas/EnrollmentMode'}
+                reason: {type: string, minLength: 1, maxLength: 500, description: 服务端另校验 UTF-8 字节数不超过 500}
+              allOf:
+                - if: {properties: {methods: {minItems: 2}}}
+                  then: {properties: {allow_multi_source: {const: true}}}
+      responses:
+        '200': {$ref: '#/components/responses/Policy'}
+        '400': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '409': {$ref: '#/components/responses/Failure'}
+        '412':
+          description: 未找到原回执，且请求提供的编辑版本前置条件不匹配。重新读取当前策略并确认后再提交。
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Failure'}
+                  - {properties: {code: {const: 412001}}}
+        '503': {$ref: '#/components/responses/Failure'}
+  /internal/v1/identity/connections/{connection_id}/employee-bindings/{provider_subject_id}:
+    put:
+      operationId: syncEmployeeBinding
+      description: 企业目标增量。按来源版本幂等，不要求 Idempotency-Key；稳定目录键由登记目录证明，禁止按个人资料合并或自动换绑。
+      security: [{directoryMTLS: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Trace'}
+        - {name: connection_id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: provider_subject_id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [directory_ref, directory_member_ref, source_revision, active, verified_until]
+              properties:
+                directory_ref: {$ref: '#/components/schemas/Id'}
+                directory_member_ref: {$ref: '#/components/schemas/Id'}
+                employee_id: {$ref: '#/components/schemas/Id', description: 可选一致性断言}
+                source_revision: {type: integer, format: int64, minimum: 1}
+                active: {type: boolean}
+                verified_until: {$ref: '#/components/schemas/Time'}
+      responses:
+        '200':
+          description: 已提交快照或完全相同的版本重放；非凭据
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [source_revision, active, verified_until]
+                        properties:
+                          source_revision: {type: integer, format: int64, minimum: 1}
+                          active: {type: boolean}
+                          verified_until: {$ref: '#/components/schemas/Time'}
+        '400': {$ref: '#/components/responses/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '409': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+  /internal/v1/identity/revocations:
+    post:
+      operationId: submitIdentityRevocation
+      description: >-
+        首次执行与重放均核验调用方、环境、租户、目标、撤权类型及证据。
+        原键由受信环境、租户、已登记服务调用方、可信审计主体和撤权操作隔离。
+        同键同参返回原回执，异参返回 409002；结果未知沿用原键。
+        正式成功须提交在线可消费的拒绝事实，不等待通知；候选仓储通过不等于已接线。
+      security: [{revocationMTLS: []}]
+      parameters: [{$ref: '#/components/parameters/Trace'}, {$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target_kind, target_id, tenant_id, reason, evidence_ref]
+              properties:
+                target_kind: {$ref: '#/components/schemas/TargetKind'}
+                target_id: {$ref: '#/components/schemas/Id'}
+                tenant_id: {$ref: '#/components/schemas/Id'}
+                reason: {type: string, enum: [source_unlinked, employee_disabled, device_unmanaged, manual_security, delegation_invalidated]}
+                evidence_ref: {$ref: '#/components/schemas/Id'}
+      responses:
+        '200':
+          description: 已持久撤权或原键回执
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [revocation_id, target_kind, target_id, revoked_at]
+                        properties:
+                          revocation_id: {$ref: '#/components/schemas/Id'}
+                          target_kind: {$ref: '#/components/schemas/TargetKind'}
+                          target_id: {$ref: '#/components/schemas/Id'}
+                          revoked_at: {$ref: '#/components/schemas/Time'}
+        '400': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '409': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    managementMTLS: {type: mutualTLS, description: 登记管理服务及可信审计主体与租户授权}
+    directoryMTLS: {type: mutualTLS, description: 登记目录同步专用身份，绑定连接范围}
+    revocationMTLS: {type: mutualTLS, description: 管理或同步专用身份，按目标及动作范围授权}
+  parameters:
+    Trace: {name: traceparent, in: header, required: false, schema: {type: string}}
+    Key: {name: Idempotency-Key, in: header, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,128}$'}}
+  headers:
+    RequestId: {required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+    NoStore: {required: true, schema: {const: no-store}}
+  schemas:
+    Id: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,128}$'}
+    Time: {type: string, format: date-time, description: UTC RFC 3339}
+    DirectorySource: {type: string, enum: [internal, wecom, dingtalk, feishu]}
+    EnrollmentMode: {type: string, enum: [admin, invite, approval, directory]}
+    TargetKind: {type: string, enum: [binding, session, employee, delegation]}
+    Methods:
+      type: array
+      minItems: 1
+      maxItems: 50
+      uniqueItems: true
+      description: 外部连接 ID 不得重复（服务端跨项校验），允许相同提供方多个应用。
+      items:
+        oneOf:
+          - type: object
+            additionalProperties: false
+            required: [method]
+            properties:
+              method: {const: localaccount}
+          - type: object
+            additionalProperties: false
+            required: [method, connection_id]
+            properties:
+              method: {type: string, enum: [wecom, dingtalk, feishu, wechat]}
+              connection_id: {$ref: '#/components/schemas/Id'}
+    PolicyData:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, tenant_kind, revision, methods, allow_multi_source, directory_source, enrollment_mode]
+      properties:
+        tenant_id: {$ref: '#/components/schemas/Id'}
+        tenant_kind: {type: string, enum: [personal, enterprise], readOnly: true}
+        revision: {type: integer, minimum: 1}
+        methods: {$ref: '#/components/schemas/Methods'}
+        allow_multi_source: {type: boolean}
+        directory_source: {$ref: '#/components/schemas/DirectorySource'}
+        enrollment_mode: {$ref: '#/components/schemas/EnrollmentMode'}
+      allOf:
+        - if: {properties: {tenant_kind: {const: enterprise}}}
+          then:
+            properties:
+              directory_source: {enum: [wecom, dingtalk, feishu]}
+              enrollment_mode: {const: directory}
+              methods: {items: {properties: {method: {enum: [wecom, dingtalk, feishu]}}}}
+          else:
+            properties:
+              directory_source: {const: internal}
+              methods: {description: 仅允许密码及经权威登记确认的个人认证来源；不得使用企业连接。}
+    Success:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {type: string}
+        data: {type: object}
+    Failure:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, enum: [400001, 400002, 400003, 401001, 403001, 404001, 409001, 409002, 503001, 503002]}
+        message: {type: string}
+        data: {type: 'null'}
+  responses:
+    Policy:
+      description: 当前认证策略，不含秘密
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Success'}
+              - properties:
+                  data: {$ref: '#/components/schemas/PolicyData'}
+    Failure:
+      description: 按主契约区分状态码及错误码；不得在未知时换原键或版本。
+      headers:
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Failure'}

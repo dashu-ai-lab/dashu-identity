@@ -1,0 +1,157 @@
+openapi: 3.1.0
+info:
+  title: Identity WORKER/TASK gateway verification pilot
+  version: 1.0.0-pilot
+  description: >-
+    仅描述已装配时的 WORKER/TASK 核验处理器，不是同路径的通用目标或 WORKFLOW 契约。
+    路径匹配但方法不支持时，由入口返回无正文 405，携带 Allow、X-Request-ID 和 Cache-Control: no-store；未知路径不返回 405。
+paths:
+  /internal/v1/identity/gateway-token-verifications:
+    post:
+      operationId: verifyWorkerGatewayToken
+      summary: 在线核验 WORKER/TASK 的一次网关调用
+      description: >-
+        无查询参数、无幂等键。请求 JSON 上限 16 KiB，不接受重复字段、重复认证头或未知字段。
+        实际受管网关的 mTLS 身份确定受众，Body audience 仅供匹配；网关须先核验原始发送方，再提交 holder_proof_ref。
+        target.runtime_config_ref 必须与 binding.effective_runtime_config_ref 完全一致。
+        初次预占前及预上游各进行一次在线核验；invocation_id 和阶段由 Higress 在受信审计中关联，不传给此处理器。
+        成功只证明当前时点核验通过，不等于额度预占、首次发送权或可缓存许可。
+      security:
+        - gatewayMTLS: []
+          workerGatewayBearer: []
+      parameters:
+        - name: traceparent
+          in: header
+          schema: {type: string}
+          description: 可信 HTTP 链路的 W3C 追踪上下文；不是授权输入。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VerificationRequest'}
+      responses:
+        '200':
+          description: 时点核验成功；valid_until 等于 checked_at。
+          headers: &responseHeaders
+            X-Request-ID: {required: true, schema: {type: string}}
+            Cache-Control: {required: true, schema: {type: string, const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Success'}
+        '400': {$ref: '#/components/responses/Failure'}
+        '401':
+          description: 待核验 Bearer 缺失或无效；现行试点处理器未承诺 WWW-Authenticate，正式契约按全局规范补齐。
+          headers: *responseHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '409': {$ref: '#/components/responses/Failure'}
+        '429': {$ref: '#/components/responses/Failure'}
+        '500': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+        '504': {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    gatewayMTLS:
+      type: mutualTLS
+      description: 专属受管网关身份；用实际 TLS 对端确定受众，不信任转发头。
+    workerGatewayBearer:
+      type: http
+      scheme: bearer
+      description: Authorization 中待核验的短期运行凭据，不记录、不在响应回显。
+  responses:
+    Failure:
+      description: 核验失败或结果未知；不得据此出站，响应不包含授权数据。
+      headers: *responseHeaders
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Failure'}
+  schemas:
+    Id: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,128}$'}
+    Time: {type: string, format: date-time}
+    RuntimeConfigRef:
+      type: object
+      additionalProperties: false
+      required: [id, version_id, digest]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        version_id: {$ref: '#/components/schemas/Id'}
+        digest: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+    Binding:
+      type: object
+      additionalProperties: false
+      required: [task_id, attempt_id, claim_id, epoch, effective_runtime_config_ref]
+      properties:
+        task_id: {$ref: '#/components/schemas/Id'}
+        attempt_id: {$ref: '#/components/schemas/Id'}
+        claim_id: {$ref: '#/components/schemas/Id'}
+        epoch: {type: integer, minimum: 1, maximum: 9007199254740991}
+        effective_runtime_config_ref: {$ref: '#/components/schemas/RuntimeConfigRef'}
+    Target:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, runtime_config_ref]
+          properties:
+            kind: {const: MODEL_GATEWAY}
+            runtime_config_ref: {$ref: '#/components/schemas/RuntimeConfigRef'}
+        - type: object
+          additionalProperties: false
+          required: [kind, runtime_config_ref, resource_ids]
+          properties:
+            kind: {const: MCP_GATEWAY}
+            runtime_config_ref: {$ref: '#/components/schemas/RuntimeConfigRef'}
+            resource_ids:
+              type: array
+              minItems: 1
+              maxItems: 100
+              uniqueItems: true
+              items: {$ref: '#/components/schemas/Id'}
+    VerificationRequest:
+      type: object
+      additionalProperties: false
+      required: [credential_id, binding, audience, target, holder_proof_ref]
+      properties:
+        credential_id: {$ref: '#/components/schemas/Id'}
+        binding: {$ref: '#/components/schemas/Binding'}
+        audience: {$ref: '#/components/schemas/Id'}
+        target: {$ref: '#/components/schemas/Target'}
+        holder_proof_ref: {$ref: '#/components/schemas/Id'}
+    VerificationData:
+      type: object
+      additionalProperties: false
+      required: [credential_id, binding, audience, target, execution_subject_ref, tenant_ref, employee_id,
+                 project_ref, environment_ref, lane_key, authorization_ref, checked_at, valid_until]
+      properties:
+        credential_id: {$ref: '#/components/schemas/Id'}
+        binding: {$ref: '#/components/schemas/Binding'}
+        audience: {$ref: '#/components/schemas/Id'}
+        target: {$ref: '#/components/schemas/Target'}
+        execution_subject_ref: {$ref: '#/components/schemas/Id'}
+        tenant_ref: {$ref: '#/components/schemas/Id'}
+        employee_id: {$ref: '#/components/schemas/Id'}
+        project_ref:
+          oneOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]
+        environment_ref: {$ref: '#/components/schemas/Id'}
+        lane_key: {$ref: '#/components/schemas/Id'}
+        authorization_ref: {$ref: '#/components/schemas/Id'}
+        checked_at: {$ref: '#/components/schemas/Time'}
+        valid_until: {$ref: '#/components/schemas/Time'}
+    Success:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {type: string}
+        data: {$ref: '#/components/schemas/VerificationData'}
+    Failure:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, minimum: 400000, maximum: 599999}
+        message: {type: string}
+        data: {type: 'null'}

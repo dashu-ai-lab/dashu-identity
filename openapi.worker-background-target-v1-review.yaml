@@ -1,0 +1,230 @@
+openapi: 3.1.0
+info:
+  title: Identity Worker 后台签发与验真目标增量
+  version: 1.0.0-review.1
+  description: 待跨服务联签。不覆盖现有协调和 Identity 代读试点报文，不授权模型调用或当前执行。
+servers:
+  - url: /internal/v1/identity
+x-review-status: JOINT_REVIEW_REQUIRED
+x-contract-profile:
+  value: P0_BG_TARGET_V1
+  authority: 真实认证的 Worker 不可变登记修订；签发记录绑定原 registration_ref 及原档，验真复核原绑定与现时权限。
+  selection: 禁止从请求字段、头、phase、凭据字串或失败回退选择；任务中心按原领取持久档复核。错档、未知或歧义失败关闭。
+  requestField: false
+paths:
+  /worker-claim-admissions:
+    post:
+      operationId: issueWorkerClaimAdmission
+      x-permission-action: worker.claim-admission.issue
+      description: 从真实 Worker mTLS 及在线登记取得实例、泳道和证书。凭据限任务中心 worker.claim 使用。同键同绑定重取原窗口，不刷新期限。
+      security: [{workerIssuance: [], workloadMTLS: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: 签发原领取窗口，不领取任务
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClaimGrantResponse'}
+        default: {$ref: '#/components/responses/Error'}
+  /worker-execution-read-credentials:
+    post:
+      operationId: issueWorkerExecutionReadCredential
+      x-permission-action: worker.execution-read.issue
+      description: 每次仅签发一种受众。签发不得依赖模型委托、配置读回或同一读凭据；任务中心在线核验当前领取和实际动作。
+      security: [{workerIssuance: [], workloadMTLS: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExecutionReadRequest'}
+      responses:
+        '200':
+          description: Go 宿主专用短期读凭据
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadGrantResponse'}
+        default: {$ref: '#/components/responses/Error'}
+  /worker-claim-admission-verifications:
+    post:
+      operationId: verifyWorkerClaimAdmission
+      x-permission-action: worker.claim-admission.verify
+      description: 仅任务中心固定认证客户端。指纹必须来自已验证的实际 Worker 连接，不能转发用户头。只验证原凭据与可信登记，不读队列、不领取。任务中心在本域事务复验原作用域和首执行截止，不缓存正向结果。
+      security: [{taskVerification: [], workloadMTLS: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [admission_credential, worker_certificate_thumbprint]
+              properties:
+                admission_credential: {$ref: '#/components/schemas/Secret'}
+                worker_certificate_thumbprint: {$ref: '#/components/schemas/Thumbprint'}
+      responses:
+        '200':
+          description: 原窗口的可信绑定和时点事实
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VerifiedClaimResponse'}
+        default: {$ref: '#/components/responses/Error'}
+  /worker-runtime-verifications:
+    post:
+      operationId: verifyWorkerDirectExecutionReadTarget
+      x-permission-action: worker.execution-read.verify
+      description: 仅列 `WORKER_DIRECT` 目标分支，和已有 `workerRuntime`、`IDENTITY_PROXY` 线规分档，不是完整历史路径替换。reader 叶证书摘要来自任务中心所验实际连接；禁止客户端自报 reader_kind。凭据存根决定角色，成功不授执行权。
+      security: [{taskVerification: [], workloadMTLS: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [read_bearer, reader_certificate_thumbprint, audience, binding]
+              properties:
+                read_bearer: {$ref: '#/components/schemas/Secret'}
+                reader_certificate_thumbprint: {$ref: '#/components/schemas/Thumbprint'}
+                audience: {$ref: '#/components/schemas/ReadAudience'}
+                binding: {$ref: '#/components/schemas/RunKey'}
+      responses:
+        '200':
+          description: 可信主体、读者角色和原绑定回显
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VerifiedReadResponse'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    workloadMTLS: {type: mutualTLS}
+    workerIssuance: {type: http, scheme: bearer, description: Worker 专用签发受众；两操作分别授权}
+    taskVerification: {type: http, scheme: bearer, description: 任务中心专用在线验真受众；两操作分别授权}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,128}$'}
+  headers:
+    NoStore: {required: true, schema: {const: no-store}}
+  responses:
+    Error:
+      description: 400001/400002/400003 结构或参数错误；401001 凭据无效；403001 或 404001 绑定不符或隐匿；409002 同键异参；503002/503003 权威不可用。无正向事实。
+      headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code, message, data]
+            properties: {code: {type: integer, minimum: 100000}, message: {type: string}, data: {type: 'null'}}
+  schemas:
+    Id: {type: string, minLength: 1}
+    Secret: {type: string, minLength: 1, description: 不透明凭据，不得入日志或 journal}
+    Time: {type: string, format: date-time}
+    WindowId: {type: string, pattern: '^[A-Za-z0-9_-]{22}$'}
+    Thumbprint: {type: string, pattern: '^[0-9a-f]{64}$', description: 实际叶证书 DER 的 SHA-256 小写十六进制}
+    ReadAudience: {enum: [taskRecovery, runtimeRead]}
+    RunKey:
+      type: object
+      additionalProperties: false
+      required: [task_id, attempt_id, claim_id, epoch]
+      properties:
+        task_id: {$ref: '#/components/schemas/Id'}
+        attempt_id: {$ref: '#/components/schemas/Id'}
+        claim_id: {$ref: '#/components/schemas/Id'}
+        epoch: {type: integer, minimum: 1, maximum: 9007199254740991}
+    ExecutionReadRequest:
+      type: object
+      additionalProperties: false
+      required: [audience, binding]
+      properties:
+        audience: {$ref: '#/components/schemas/ReadAudience'}
+        binding: {$ref: '#/components/schemas/RunKey'}
+    ClaimGrantResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {const: success}
+        data:
+          type: object
+          additionalProperties: false
+          required: [window_id, not_before, expires_at, admission_credential]
+          properties:
+            window_id: {$ref: '#/components/schemas/WindowId'}
+            not_before: {$ref: '#/components/schemas/Time'}
+            expires_at: {$ref: '#/components/schemas/Time'}
+            admission_credential: {$ref: '#/components/schemas/Secret'}
+    ReadGrantResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {const: success}
+        data:
+          type: object
+          additionalProperties: false
+          required: [audience, binding, expires_at, read_bearer]
+          properties:
+            audience: {$ref: '#/components/schemas/ReadAudience'}
+            binding: {$ref: '#/components/schemas/RunKey'}
+            expires_at: {$ref: '#/components/schemas/Time'}
+            read_bearer: {$ref: '#/components/schemas/Secret'}
+    VerifiedClaimResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {const: success}
+        data:
+          type: object
+          additionalProperties: false
+          required: [window_id, not_before, expires_at, checked_at, tenant_id, environment_ref, lane_ref, worker_ref, registration_ref, worker_certificate_thumbprint]
+          properties:
+            window_id: {$ref: '#/components/schemas/WindowId'}
+            not_before: {$ref: '#/components/schemas/Time'}
+            expires_at: {$ref: '#/components/schemas/Time'}
+            checked_at: {$ref: '#/components/schemas/Time'}
+            tenant_id: {$ref: '#/components/schemas/Id'}
+            environment_ref: {$ref: '#/components/schemas/Id'}
+            lane_ref: {$ref: '#/components/schemas/Id'}
+            worker_ref: {$ref: '#/components/schemas/Id'}
+            registration_ref: {$ref: '#/components/schemas/Id'}
+            worker_certificate_thumbprint: {$ref: '#/components/schemas/Thumbprint'}
+    VerifiedReadResponse:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {const: success}
+        data:
+          type: object
+          additionalProperties: false
+          required: [reader_kind, subject_kind, audience, binding, reader_certificate_thumbprint, tenant_id, environment_ref, lane_ref, worker_ref, checked_at, expires_at]
+          properties:
+            reader_kind: {const: WORKER_DIRECT}
+            subject_kind: {const: WORKER}
+            audience: {$ref: '#/components/schemas/ReadAudience'}
+            binding: {$ref: '#/components/schemas/RunKey'}
+            reader_certificate_thumbprint: {$ref: '#/components/schemas/Thumbprint'}
+            tenant_id: {$ref: '#/components/schemas/Id'}
+            environment_ref: {$ref: '#/components/schemas/Id'}
+            lane_ref: {$ref: '#/components/schemas/Id'}
+            worker_ref: {$ref: '#/components/schemas/Id'}
+            checked_at: {$ref: '#/components/schemas/Time'}
+            expires_at: {$ref: '#/components/schemas/Time'}

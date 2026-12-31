@@ -185,6 +185,31 @@ type WorkerRuntimeAuthority interface {
 	RedeemWorkerDelegation(context.Context, WorkerHolder, CurrentWorkerTask, WorkerExchangeInput, string) (WorkerCredentialReceipt, WorkerDelegationReceipt, error)
 }
 
+// NewWorkerRuntimeHandler composes the dedicated Worker issuance and exchange
+// surface. The host must install it on a separate TLS 1.3 listener that verifies
+// client certificates. It does not mount routes on the default Identity server.
+func NewWorkerRuntimeHandler(chain WorkerAuthorityChain, maxTTL time.Duration) (http.Handler, error) {
+	if err := chain.Validate(); err != nil {
+		return nil, err
+	}
+	ops, err := WorkerRuntimeOperations(chain, maxTTL)
+	if err != nil {
+		return nil, err
+	}
+	h := NewHandler(Options{Operations: ops, Internal: func(r *http.Request, op string) bool {
+		return ops[op] != nil && workerPeerCertificate(r.TLS, time.Now()) != nil
+	}})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case Internal + "/runtime-delegations", Internal + "/gateway-token-exchanges":
+			h.ServeHTTP(w, r)
+		default:
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusNotFound, 404001, "not found", nil)
+		}
+	}), nil
+}
+
 // WorkerRuntimeOperations only builds opt-in WORKER/TASK adapters. It does not
 // replace native or Dify adapters, wire production identity or mint credentials.
 func WorkerRuntimeOperations(authority WorkerRuntimeAuthority, maxTTL time.Duration) (map[string]http.Handler, error) {

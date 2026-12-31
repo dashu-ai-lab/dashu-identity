@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 type fakeTransport func(*http.Request) (*http.Response, error)

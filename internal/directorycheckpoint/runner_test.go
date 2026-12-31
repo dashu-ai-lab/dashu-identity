@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 type scheduledReplaySource struct {

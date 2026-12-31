@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 type ReplayOutcome string

@@ -7,16 +7,16 @@ BEGIN
     END IF;
 END
 $$;
-CREATE SCHEMA directory_delivery;
-REVOKE ALL ON SCHEMA directory_delivery FROM PUBLIC;
-CREATE TABLE directory_delivery.binding_checkpoint (
+CREATE SCHEMA employee_org_sync;
+REVOKE ALL ON SCHEMA employee_org_sync FROM PUBLIC;
+CREATE TABLE employee_org_sync.binding_checkpoint (
     tenant_id text NOT NULL CHECK (char_length(tenant_id) BETWEEN 1 AND 128),
     environment_ref text NOT NULL CHECK (char_length(environment_ref) BETWEEN 1 AND 128),
     connection_id text NOT NULL CHECK (char_length(connection_id) BETWEEN 1 AND 128),
     last_confirmed_position bigint NOT NULL CHECK (last_confirmed_position > 0),
     PRIMARY KEY (tenant_id, environment_ref, connection_id)
 );
-REVOKE ALL ON TABLE directory_delivery.binding_checkpoint FROM PUBLIC;
+REVOKE ALL ON TABLE employee_org_sync.binding_checkpoint FROM PUBLIC;
 -- Provision a directory workload role separately with schema USAGE and only
 -- SELECT, INSERT, UPDATE(last_confirmed_position) on this table; no DELETE or DDL.
 COMMIT;

@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 const CallbackOperation = "completeProviderLoginGet"

@@ -2,6 +2,9 @@ package identity
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -94,6 +97,109 @@ func TestWorkerAuthorityChainRequiresAllLiveDependencies(t *testing.T) {
 	f := httptest.NewRequest("POST", "/", nil)
 	if _, err := (WorkerAuthorityChain{}).AuthenticateWorkerRuntime(f, WorkerIssueOperation); err == nil {
 		t.Fatal("incomplete holder chain accepted")
+	}
+}
+
+func TestDedicatedWorkerRuntimeHandlerFailsClosed(t *testing.T) {
+	chain, tasks, policy, delegations, credentials, _ := chainFixture()
+	incomplete := chain
+	incomplete.Policy = nil
+	if h, err := NewWorkerRuntimeHandler(incomplete, time.Minute); h != nil || !errors.Is(err, WorkerRuntimeFault(503002)) {
+		t.Fatal("worker listener accepted missing policy")
+	}
+	if h, err := NewWorkerRuntimeHandler(chain, 0); h != nil || err == nil {
+		t.Fatal("worker listener accepted missing TTL")
+	}
+	h, err := NewWorkerRuntimeHandler(chain, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+	}{
+		{"POST", Internal + "/runtime-delegations", http.StatusForbidden},
+		{"POST", Internal + "/gateway-token-exchanges", http.StatusForbidden},
+		{"GET", Internal + "/gateway-token-exchanges", http.StatusMethodNotAllowed},
+		{"POST", Internal + "/gateway-token-verifications", http.StatusNotFound},
+		{"POST", Internal + "/worker-runtime-verifications", http.StatusNotFound},
+		{"POST", Internal + "/task-login-origins", http.StatusNotFound},
+		{"GET", Public + "/login-providers", http.StatusNotFound},
+	} {
+		r := httptest.NewRequest(tc.method, "https://identity.invalid"+tc.path, nil)
+		r.Header.Set("X-Forwarded-Client-Cert", "forwarded-peer")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s %s: status=%d, want %d and no-store", tc.method, tc.path, w.Code, tc.status)
+		}
+	}
+	if tasks.calls != 0 || policy.calls != 0 || delegations.calls != 0 || credentials.reads != 0 || credentials.calls != 0 {
+		t.Fatal("unverified or unrelated requests reached runtime authorities")
+	}
+}
+
+func TestDedicatedWorkerRuntimeHandlerMTLS(t *testing.T) {
+	chain, tasks, _, delegation, _, target := chainFixture()
+	cert, roots := workerReadTestCert(t)
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := chain.Holder.(chainHolder).h
+	holder.Proof = workerPeerThumbprint(leaf)
+	chain.Holder, err = NewMTLSWorkerHolderVerifier(testWorkerBearerAuthority(func(_ context.Context, token, audience string) (WorkerBearerFact, error) {
+		if token != "fixture-"+audience {
+			return WorkerBearerFact{}, WorkerRuntimeFault(401001)
+		}
+		now := time.Now()
+		return WorkerBearerFact{Holder: holder, Subject: "WORKER", Audience: audience, Active: true, NotBefore: now.Add(-time.Minute), Expires: now.Add(time.Minute)}, nil
+	}), "delegate", "exchange")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewWorkerRuntimeHandler(chain, 2*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(h)
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
+	server.StartTLS()
+	defer server.Close()
+	client := coordinationTLSClient(server, cert)
+	defer client.CloseIdleConnections()
+
+	issue := map[string]any{"execution_subject": "WORKER", "context": delegation.d.Context, "target": target}
+	exchange := WorkerExchangeInput{Fence: tasks.t.Fence, Delegation: delegation.d.Ref, Mode: "EXCHANGE"}
+	prior := "prior-credential"
+	renew := WorkerExchangeInput{Fence: exchange.Fence, Delegation: exchange.Delegation, Mode: "RENEW", Prior: &prior}
+	for _, tc := range []struct {
+		path, bearer, key string
+		body              any
+		code              int
+	}{
+		{"/runtime-delegations", "fixture-delegate", "worker-issue-0001", issue, 0},
+		{"/gateway-token-exchanges", "fixture-delegate", "worker-exchange-0001", exchange, 401001},
+		{"/gateway-token-exchanges", "fixture-exchange", "worker-exchange-0001", exchange, 0},
+		{"/gateway-token-exchanges", "fixture-exchange", "worker-renewal-0001", renew, 0},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+Internal+tc.path, strings.NewReader(runtimeJSON(t, tc.body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+tc.bearer)
+		req.Header.Set("Idempotency-Key", tc.key)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out envelope
+		err = json.NewDecoder(res.Body).Decode(&out)
+		res.Body.Close()
+		if err != nil || out.Code != tc.code || (out.Data == nil) != (tc.code != 0) {
+			t.Fatalf("%s: status=%d code=%d, want code %d; decode: %v", tc.key, res.StatusCode, out.Code, tc.code, err)
+		}
 	}
 }
 

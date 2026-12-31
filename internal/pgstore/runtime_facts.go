@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"time"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 // RuntimeFacts stores only identity-owned facts. Callers must still verify the
@@ -153,30 +153,28 @@ func (s RuntimeFacts) RecordDelegation(ctx context.Context, f RuntimeDelegationF
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO identity_auth.runtime_delegation
-(tenant_id,environment_ref,delegation_ref,execution_subject_ref,holder_ref,employee_id,context_kind,execution_context,effective_runtime_config_ref,audience,target_kind,target_scope,policy_revision,expires_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11,$12::jsonb,$13,$14)
-ON CONFLICT (tenant_id,environment_ref,delegation_ref) DO NOTHING`,
-		f.Tenant, f.Environment, f.Ref, f.Subject, f.Holder, f.Employee, f.ContextKind,
-		string(f.Context), string(f.Config), f.Audience, f.TargetKind, string(f.Target), f.PolicyRevision, f.ExpiresAt)
+	// Serializes managed tenant issuance with policy adoption and source removal.
+	if err := checkDelegationLoginOrigin(ctx, tx, f); err != nil {
+		return err
+	}
+	args := []any{f.Tenant, f.Environment, f.Ref, f.Subject, f.Holder, f.Employee, f.ContextKind,
+		string(f.Context), string(f.Config), f.Audience, f.TargetKind, string(f.Target), f.PolicyRevision, f.ExpiresAt}
+	const insert = `INSERT INTO identity_auth.runtime_delegation
+		(tenant_id,environment_ref,delegation_ref,execution_subject_ref,holder_ref,employee_id,
+		context_kind,execution_context,effective_runtime_config_ref,audience,target_kind,target_scope,
+		policy_revision,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11,$12::jsonb,$13,$14)
+		ON CONFLICT (tenant_id,environment_ref,delegation_ref) DO NOTHING`
+	_, err = tx.ExecContext(ctx, insert, args...)
 	if err != nil {
 		return err
 	}
-	var same bool
-	err = tx.QueryRowContext(ctx, `SELECT execution_subject_ref=$4 AND holder_ref=$5 AND employee_id IS NOT DISTINCT FROM $6
- AND context_kind=$7 AND execution_context=$8::jsonb AND effective_runtime_config_ref=$9::jsonb
- AND audience=$10 AND target_kind=$11 AND target_scope=$12::jsonb AND policy_revision=$13 AND expires_at=$14
-FROM identity_auth.runtime_delegation WHERE tenant_id=$1 AND environment_ref=$2 AND delegation_ref=$3`,
-		f.Tenant, f.Environment, f.Ref, f.Subject, f.Holder, f.Employee, f.ContextKind,
-		string(f.Context), string(f.Config), f.Audience, f.TargetKind, string(f.Target), f.PolicyRevision, f.ExpiresAt).Scan(&same)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return errRuntimeFactDenied
-		}
+	const exact = `SELECT EXISTS (SELECT 1 FROM identity_auth.runtime_delegation
+		WHERE tenant_id=$1 AND environment_ref=$2 AND delegation_ref=$3
+		AND execution_subject_ref=$4 AND holder_ref=$5 AND employee_id IS NOT DISTINCT FROM $6
+		AND context_kind=$7 AND execution_context=$8::jsonb AND effective_runtime_config_ref=$9::jsonb
+		AND audience=$10 AND target_kind=$11 AND target_scope=$12::jsonb AND policy_revision=$13 AND expires_at=$14)`
+	if err := requireRuntimeFact(ctx, tx, exact, args...); err != nil {
 		return err
-	}
-	if !same {
-		return errRuntimeFactDenied
 	}
 	return tx.Commit()
 }

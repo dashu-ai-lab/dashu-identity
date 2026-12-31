@@ -1,13 +1,16 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"strings"
@@ -144,6 +147,24 @@ type workerCoordinationResult struct {
 // Its pinned peer is Governance, not the Worker whose credential is being checked.
 // It does not register a route or configure trusted TLS client roots.
 func NewWorkerCoordinationVerification(pin string, authority WorkerCoordinationAuthority) (http.Handler, error) {
+	return workerVerificationHandler(pin, authority, nil)
+}
+
+// WorkerExecutionReadAuthority resolves a read credential bound to the exact
+// reader TLS leaf, route audience, and claim. It does not verify current leases.
+type WorkerExecutionReadAuthority interface {
+	VerifyWorkerExecutionRead(context.Context, string, string, WorkerReadAudience, WorkerClaim) (WorkerHolder, error)
+}
+
+// NewWorkerVerification enables both disjoint input shapes on the same private route.
+func NewWorkerVerification(pin string, coordination WorkerCoordinationAuthority, reads WorkerExecutionReadAuthority) (http.Handler, error) {
+	if reads == nil {
+		return nil, WorkerRuntimeFault(500002)
+	}
+	return workerVerificationHandler(pin, coordination, reads)
+}
+
+func workerVerificationHandler(pin string, authority WorkerCoordinationAuthority, reads WorkerExecutionReadAuthority) (http.Handler, error) {
 	if authority == nil {
 		return nil, WorkerRuntimeFault(500002)
 	}
@@ -158,11 +179,54 @@ func NewWorkerCoordinationVerification(pin string, authority WorkerCoordinationA
 			workerRuntimeFailure(w, WorkerRuntimeFault(403001))
 			return
 		}
-		verifyWorkerCoordination(w, r, authority)
+		verifyWorkerCoordination(w, r, authority, reads)
 	}), nil
 }
 
-func verifyWorkerCoordination(w http.ResponseWriter, r *http.Request, authority WorkerCoordinationAuthority) {
+type workerExecutionReadInput struct {
+	Credential string             `json:"read_bearer"`
+	Proof      string             `json:"reader_certificate_thumbprint"`
+	Audience   WorkerReadAudience `json:"audience"`
+	Binding    WorkerClaim        `json:"binding"`
+}
+
+func verifyWorkerExecutionRead(w http.ResponseWriter, ctx context.Context, raw []byte, reads WorkerExecutionReadAuthority) {
+	var q workerExecutionReadInput
+	if !workerFields(raw, &q, "read_bearer", "reader_certificate_thumbprint", "audience", "binding") ||
+		!workerNested(raw, "binding", "task_id", "attempt_id", "claim_id", "epoch") || !q.Binding.valid() ||
+		(q.Audience != WorkerTaskRecovery && q.Audience != WorkerRuntimeRead) {
+		workerRuntimeFailure(w, WorkerRuntimeFault(400001))
+		return
+	}
+	if ValidateChallenge(q.Credential) != nil || ValidateChallenge(q.Proof) != nil {
+		workerRuntimeFailure(w, WorkerRuntimeFault(401001))
+		return
+	}
+	if reads == nil {
+		workerRuntimeFailure(w, WorkerRuntimeFault(503002))
+		return
+	}
+	h, err := reads.VerifyWorkerExecutionRead(ctx, q.Credential, q.Proof, q.Audience, q.Binding)
+	if ctx.Err() != nil || (err == nil && (!h.valid() || h.Proof == q.Proof || ValidateChallenge(h.Proof) != nil)) {
+		workerRuntimeFailure(w, WorkerRuntimeFault(503002))
+		return
+	}
+	if err != nil {
+		var fault WorkerRuntimeFault
+		if !errors.As(err, &fault) || fault != 401001 {
+			fault = 503002
+		}
+		workerRuntimeFailure(w, fault)
+		return
+	}
+	writeJSON(w, http.StatusOK, 0, "success", map[string]any{
+		"subject_kind": "WORKER", "audience": q.Audience, "binding": q.Binding,
+		"reader_certificate_thumbprint": q.Proof, "tenant_id": h.Tenant,
+		"environment_ref": h.Environment, "lane_key": h.Lane, "worker_ref": h.Instance,
+	})
+}
+
+func verifyWorkerCoordination(w http.ResponseWriter, r *http.Request, authority WorkerCoordinationAuthority, reads WorkerExecutionReadAuthority) {
 	// Correlate authenticated calls only. Never use this identifier to authorize or deduplicate a read.
 	ids := r.Header.Values("X-Request-ID")
 	if len(ids) == 0 {
@@ -174,7 +238,7 @@ func verifyWorkerCoordination(w http.ResponseWriter, r *http.Request, authority 
 		return
 	}
 	w.Header().Set("X-Request-ID", ids[0])
-	token, proof, code := readWorkerCoordination(w, r)
+	raw, code := workerVerificationBody(w, r)
 	if code != 0 {
 		workerRuntimeFailure(w, code)
 		return
@@ -182,6 +246,20 @@ func verifyWorkerCoordination(w http.ResponseWriter, r *http.Request, authority 
 	// Only one fresh read per HTTP request; there is no offline or retry path.
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
+	var selector map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &selector); err != nil || selector == nil {
+		workerRuntimeFailure(w, WorkerRuntimeFault(400001))
+		return
+	}
+	if _, scoped := selector["audience"]; scoped {
+		verifyWorkerExecutionRead(w, ctx, raw, reads)
+		return
+	}
+	token, proof, code := readWorkerCoordination(raw)
+	if code != 0 {
+		workerRuntimeFailure(w, code)
+		return
+	}
 	fact, err := authority.VerifyWorkerRuntime(ctx, token, proof)
 	if ctx.Err() != nil {
 		workerRuntimeFailure(w, WorkerRuntimeFault(503002))
@@ -209,23 +287,31 @@ func verifyWorkerCoordination(w http.ResponseWriter, r *http.Request, authority 
 	})
 }
 
-func readWorkerCoordination(w http.ResponseWriter, r *http.Request) (string, string, WorkerRuntimeFault) {
+func workerVerificationBody(w http.ResponseWriter, r *http.Request) ([]byte, WorkerRuntimeFault) {
 	// Reject alternate credential channels even for a trusted Governance caller.
 	// A generic gateway or exchange client must not accidentally send its own headers here.
 	if len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("X-Task-Delegation")) != 0 ||
 		len(r.Header.Values("Idempotency-Key")) != 0 {
-		return "", "", 400001
+		return nil, 400001
 	}
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if len(r.Header.Values("Content-Type")) != 1 || err != nil || media != "application/json" ||
 		r.Method != http.MethodPost || r.URL.EscapedPath() != WorkerCoordinationVerificationPath ||
 		r.URL.RawQuery != "" || r.URL.ForceQuery {
-		return "", "", 400001
+		return nil, 400001
 	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil {
+		return nil, 400001
+	}
+	return raw, 0
+}
+
+func readWorkerCoordination(raw []byte) (string, string, WorkerRuntimeFault) {
 	var bearer, proof string
 	// The existing strict reader rejects duplicate keys, null fields and trailing input.
 	fields := map[string]*string{"worker_bearer": &bearer, "certificate_thumbprint": &proof}
-	if code := decodeRequiredStrings(http.MaxBytesReader(w, r.Body, 4096), fields); code != 0 {
+	if code := decodeRequiredStrings(bytes.NewReader(raw), fields); code != 0 {
 		return "", "", WorkerRuntimeFault(code)
 	}
 	if ValidateChallenge(bearer) != nil || ValidateChallenge(proof) != nil {

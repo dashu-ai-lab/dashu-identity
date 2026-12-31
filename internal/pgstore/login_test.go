@@ -18,8 +18,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
-	"identity-api/internal/identity"
-	"identity-api/internal/provider/wecom"
+	"dashu-identity/internal/identity"
+	"dashu-identity/internal/provider/wecom"
 )
 
 // Uses a disposable database, never the application tables. The test login never

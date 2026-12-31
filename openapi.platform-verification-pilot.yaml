@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Identity platform-session verification (pilot only)
   version: 1.0.0-review
-  description: Authentication only; not a resource authorization or a production deployment contract. Only the registered control-plane TLS peer may call this operation.
+  description: Authentication only, not an object-authorization or production deployment contract. Each operation requires its registered mutual-TLS peer.
 paths:
   /internal/v1/identity/platform-session-verifications:
     post:
@@ -61,6 +61,78 @@ paths:
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/NoStore'}
         '503': {$ref: '#/components/responses/Failure'}
+  /internal/v1/identity/workflow-draft-credentials:
+    post:
+      operationId: issueWorkflowDraftCredentials
+      description: Only the pinned control-plane peer may exchange a current employee session. The result is scoped to a single W1 operation, expires within 30 seconds and does not authorize a workflow object.
+      security: [{serviceMTLS: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [audience, operation, access_token]
+              properties:
+                audience: {const: workflow-definition-management}
+                operation: {$ref: '#/components/schemas/DraftOperation'}
+                access_token: {$ref: '#/components/schemas/SessionSecret'}
+      responses:
+        '200':
+          description: Short-lived service token and bound employee delegation
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/SuccessEnvelope'}
+                  - properties:
+                      data:
+                        allOf:
+                          - {$ref: '#/components/schemas/WorkflowSubject'}
+                          - required: [service_token, delegation, expires_at]
+                            properties:
+                              service_token: {$ref: '#/components/schemas/SessionSecret'}
+                              delegation: {$ref: '#/components/schemas/DraftDelegation'}
+                              expires_at: {type: string, format: date-time}
+        '400': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
+  /internal/v1/identity/workflow-draft-credential-verifications:
+    post:
+      operationId: verifyWorkflowDraftCredentials
+      description: Only the distinct pinned Definition peer may verify. Operation and audience must match. Every successful verification consults authoritative session state; renewal and logout invalidate old delegations.
+      security: [{serviceMTLS: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [audience, operation, service_token, delegation]
+              properties:
+                audience: {const: workflow-definition-management}
+                operation: {$ref: '#/components/schemas/DraftOperation'}
+                service_token: {$ref: '#/components/schemas/SessionSecret'}
+                delegation: {$ref: '#/components/schemas/DraftDelegation'}
+      responses:
+        '200':
+          description: Verified identity and operation only; no workflow entitlement
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/SuccessEnvelope'}
+                  - properties:
+                      data:
+                        allOf: [{$ref: '#/components/schemas/WorkflowSubject'}]
+                        unevaluatedProperties: false
+        '400': {$ref: '#/components/responses/Failure'}
+        '401': {$ref: '#/components/responses/Failure'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '503': {$ref: '#/components/responses/Failure'}
 components:
   securitySchemes:
     serviceMTLS: {type: mutualTLS}
@@ -75,6 +147,33 @@ components:
     Identifier:
       type: string
       pattern: '^[A-Za-z0-9_.:-]{1,128}$'
+    DraftOperation:
+      type: string
+      enum: [listWorkflowDefinitions, getWorkflowDraft, replaceWorkflowDraft]
+    SessionSecret:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{43}$'
+    DraftDelegation:
+      type: string
+      maxLength: 4096
+      pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$'
+    WorkflowSubject:
+      type: object
+      required: [employee_id, tenant_id, environment_ref, audience, operation]
+      properties:
+        employee_id: {$ref: '#/components/schemas/Identifier'}
+        tenant_id: {$ref: '#/components/schemas/Identifier'}
+        environment_ref: {$ref: '#/components/schemas/Identifier'}
+        audience: {const: workflow-definition-management}
+        operation: {$ref: '#/components/schemas/DraftOperation'}
+    SuccessEnvelope:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {const: 0}
+        message: {const: success}
+        data: {type: object}
   responses:
     Failure:
       description: '400001/400002/400003 request errors; 401001 invalid or 401002 expired credential; 403001 denied; 503002 required identity dependency unavailable. TLS handshake rejection has no HTTP response.'

@@ -1,0 +1,381 @@
+openapi: 3.1.0
+info:
+  title: Identity Web management target
+  version: 1.0.0-review
+  description: >-
+    M0 企业 Web 管理台候选线规，依据身份协议 §1A 与 Web API 补充协议 §2。
+    不改变桌面及 P0-BG。禁止额外 Query、未知或重复 JSON 键；厂商回调参数按登记连接验证。
+    Cookie 及秘密不记录。405 为全局无正文路由响应，含 Allow、X-Request-ID、Cache-Control: no-store。
+security: []
+x-cookie-contract:
+  browser: __Host-dashu_web_browser
+  transaction: '__Host-dashu_web_tx_<transaction_ref>'
+  session: '__Host-dashu_web_<family_ref>'
+  suffix-pattern: '^[0-9a-f]{32}$'
+  attributes: 'Path=/; Secure; HttpOnly; SameSite=Lax; no Domain'
+  max-family-and-transaction-cookies: 8
+  max-management-cookie-bytes: 8192
+  rule: 服务端仅接受关联下当前族当前代；不扫描旧族寻找可用身份；重复、超限拒绝；Authorization 不得出现。
+x-web-context-contract:
+  public-header: X-Web-Context
+  private-expected-field: expected_web_context
+  stable-within-family: true
+  missing-required-code: 400002
+  malformed-or-duplicate-code: 400003
+  mismatch: {http: 409, code: 409003}
+  error-registration: 409003 已按平台统一错误码规范 V1.2 增补登记为 Web 候选同步业务拒绝；登记不等于启用
+  initial-access-marker: initial_admin_access
+  expected-field-required-for: 除首次 getAdminAccess READ 验真外的全部验真及委托签发
+  initial-access-rule: 仅登记 BFF mTLS 对端发起的首次 getAdminAccess READ 验真可带 initial_admin_access:true 省略 expected_web_context；Identity 将该标志与该次准入请求绑定核验，不接受客户端自报；其他 READ 省略按 400002、非法组合按 400003。
+  rule: 不匹配时不发当前族上下文或 CSRF、不轮换和不撤销。仅首次管理准入的内部 READ 验真可省略期望。
+paths:
+  /api/v1/identity/web/browser-initializations:
+    post:
+      operationId: initializeWebBrowser
+      description: 精确 Origin；无关联且无残余 Cookie 才建立关联，有效关联原样保留；异常关联或残余 Cookie 返回 409001。跨标签独占初始化，结果未知不启动登录。
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      responses:
+        '204': {$ref: '#/components/responses/EmptyCookie'}
+        <<: &failures
+          '400': {$ref: '#/components/responses/Failure'}
+          '401': {$ref: '#/components/responses/Failure'}
+          '403': {$ref: '#/components/responses/Failure'}
+          '409': {$ref: '#/components/responses/Failure'}
+          '429': {$ref: '#/components/responses/Failure'}
+          '500': {$ref: '#/components/responses/Failure'}
+          '503': {$ref: '#/components/responses/Failure'}
+  /api/v1/identity/web/login-providers:
+    get:
+      operationId: listWebLoginProviders
+      responses:
+        '200':
+          description: 当前部署已启用的企业 Web 连接
+          headers: &headers
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            maxItems: 50
+                            items: {$ref: '#/components/schemas/Provider'}
+        <<: *failures
+  /api/v1/identity/web/login-transactions:
+    post:
+      operationId: createWebLoginTransaction
+      description: 有效浏览器关联下创建最新登录事务，仅允许规范站内 return_to，设置独立事务 Cookie。
+      security: [{browserAssociation: []}]
+      parameters: [{$ref: '#/components/parameters/Origin'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [connection_id]
+              properties:
+                connection_id: {$ref: '#/components/schemas/Id'}
+                return_to: {type: string, minLength: 1, description: 规范站内允许路径；省略为首页}
+      responses:
+        '200':
+          description: 登记企业授权地址；不返回 Location
+          headers: &cookieHeaders
+            <<: *headers
+            Set-Cookie: {$ref: '#/components/headers/SetCookie'}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [authorization_url, expires_at]
+                        properties:
+                          authorization_url: {type: string, format: uri, pattern: '^https://'}
+                          expires_at: {$ref: '#/components/schemas/Time'}
+        <<: *failures
+  /api/v1/identity/web/callbacks/{connection_id}:
+    get:
+      operationId: completeWebLogin
+      description: 仅登记的厂商顶层 GET 回调；正常分支必须有 code/state，失败参数按连接白名单，独立事务验证；失败或未知安全页仅展示请求号，不重用码。
+      security: [{browserAssociation: []}]
+      parameters:
+        - {name: connection_id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: code, in: query, schema: {$ref: '#/components/schemas/Secret'}}
+        - {name: state, in: query, schema: {$ref: '#/components/schemas/Secret'}}
+      responses:
+        '303':
+          description: 原子切换当前族后重定向至获准站内路径，设置新族 Cookie 且只清本次事务 Cookie
+          headers:
+            <<: *cookieHeaders
+            Location: {required: true, schema: {type: string}}
+        default:
+          description: 失败安全页，非业务 JSON
+          headers: *headers
+          content:
+            text/html: {schema: {type: string}}
+  /api/v1/identity/web/session:
+    get:
+      operationId: getWebSession
+      security: [{browserAssociation: []}]
+      description: 当前族 Cookie 与原页面上下文均须匹配；旧上下文返回 409003，不返回 CSRF。只读，不隐式续期。
+      parameters: [{$ref: '#/components/parameters/WebContext'}]
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        <<: *failures
+    delete:
+      operationId: deleteWebSession
+      security: [{browserAssociation: []}]
+      description: 有效当前族与当前代，精确 Origin 与 CSRF；持久撤销后仅清该族 Cookie。
+      parameters: &writeHeaders
+        - {$ref: '#/components/parameters/Origin'}
+        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/WebContext'}
+      responses:
+        '204': {$ref: '#/components/responses/EmptyCookie'}
+        <<: *failures
+  /api/v1/identity/web/session/renewals:
+    post:
+      operationId: renewWebSession
+      security: [{browserAssociation: []}]
+      description: 有效当前族、当前代及 CSRF；原子轮换句柄及 CSRF，旧代不可使用，绝对截止不延长。
+      parameters: *writeHeaders
+      responses:
+        '200':
+          description: 新当前代
+          headers: *cookieHeaders
+          content: &sessionContent
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data: {$ref: '#/components/schemas/SessionData'}
+        <<: *failures
+  /internal/v1/identity/web/session-verifications:
+    post:
+      operationId: verifyWebSession
+      security: [{bffMtls: []}]
+      description: 权威选择当前族及代次并在线核验成员和期望上下文；仅登记 BFF mTLS 对端的首次 getAdminAccess READ 可带 initial_admin_access:true 省略期望值，Identity 绑定该次准入核验，其他 READ 省略按 400002、非法组合按 400003。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf: [{$ref: '#/components/schemas/SessionInput'}]
+              unevaluatedProperties: false
+      responses:
+        '200':
+          description: 当前员工身份
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        allOf:
+                          - {$ref: '#/components/schemas/Actor'}
+                          - type: object
+                            required: [web_context]
+                            properties:
+                              web_context: {$ref: '#/components/schemas/WebContext'}
+                        unevaluatedProperties: false
+        <<: *failures
+  /internal/v1/identity/web/admin-delegations:
+    post:
+      operationId: issueWebAdminDelegation
+      security: [{bffMtls: []}]
+      description: 重新验当前会话及受众动作读写登记；expected_web_context 始终必填且不接受 initial_admin_access；委托绑定 mTLS 解析的原 BFF 身份，不超过 30 秒及会话截止，不授予对象权限。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/SessionInput'}
+                - type: object
+                  required: [audience, action, expected_web_context]
+                  properties:
+                    audience: {$ref: '#/components/schemas/Id'}
+                    action: {$ref: '#/components/schemas/Id'}
+              unevaluatedProperties: false
+      responses:
+        '200':
+          description: 仅供 BFF 重建服务 Bearer 与 X-Admin-Delegation
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [delegation, audience, action, expires_at]
+                        properties:
+                          delegation: {$ref: '#/components/schemas/Secret'}
+                          audience: {$ref: '#/components/schemas/Id'}
+                          action: {$ref: '#/components/schemas/Id'}
+                          expires_at: {$ref: '#/components/schemas/Time'}
+        <<: *failures
+  /internal/v1/identity/web/admin-delegation-verifications:
+    post:
+      operationId: verifyWebAdminDelegation
+      security: [{audienceMtls: []}]
+      description: 受众由可信连接确定；在线核验当前会话及登记动作。下游必须在对象授权及业务读写前将 caller_service_id 与该次入站可信 BFF 身份精确比对，不接受自报头，不跨请求复用验真。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [delegation, action]
+              properties:
+                delegation: {$ref: '#/components/schemas/Secret'}
+                action: {$ref: '#/components/schemas/Id'}
+      responses:
+        '200':
+          description: 只读验真；不是业务授权
+          headers: *headers
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - properties:
+                      data:
+                        allOf:
+                          - {$ref: '#/components/schemas/Actor'}
+                          - type: object
+                            required: [audience, action, caller_service_id]
+                            properties:
+                              audience: {$ref: '#/components/schemas/Id'}
+                              action: {$ref: '#/components/schemas/Id'}
+                              caller_service_id: {$ref: '#/components/schemas/Id'}
+                        unevaluatedProperties: false
+        <<: *failures
+components:
+  securitySchemes:
+    browserAssociation: {type: apiKey, in: cookie, name: __Host-dashu_web_browser, description: 关联不证明登录；会话路由还须当前族 Cookie}
+    bffMtls: {type: mutualTLS, description: 仅登记控制面身份}
+    audienceMtls: {type: mutualTLS, description: 仅与委托匹配的登记受众服务}
+  parameters:
+    WebContext:
+      name: X-Web-Context
+      in: header
+      required: true
+      schema: {$ref: '#/components/schemas/WebContext'}
+      description: 非凭证；须匹配当前已验会话族，匹配失败返回 409003，不返回新上下文或 CSRF。
+    Origin: {name: Origin, in: header, required: true, schema: {type: string, format: uri}, description: 必须精确匹配部署 HTTPS Origin}
+    Csrf: {name: X-CSRF-Token, in: header, required: true, schema: {$ref: '#/components/schemas/Secret'}}
+  headers:
+    RequestId: {required: true, schema: {type: string}}
+    NoStore: {required: true, schema: {type: string, const: no-store}}
+    SetCookie: {schema: {type: string}, description: 可有多个独立 Set-Cookie 头，不折叠；属性及名称按 x-cookie-contract}
+  responses:
+    EmptyCookie:
+      description: 无正文；仅按操作规定设置或清除 Cookie
+      headers: *cookieHeaders
+    Session:
+      description: 当前有效会话
+      headers: *headers
+      content: *sessionContent
+    Failure:
+      description: 实际 HTTP 状态与登记数字错误码对应；Cookie 分支无 Bearer 挑战；原错误表及恢复规则见身份协议 §1A 和补充协议 §2、§5。
+      headers: *headers
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Failure'}
+  schemas:
+    Id: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_.:-]+$'}
+    Secret: {type: string, minLength: 1, description: 不透明秘密，不得记录}
+    Time: {type: string, format: date-time, description: UTC RFC3339}
+    Success:
+      type: object
+      required: [code, message, data]
+      additionalProperties: false
+      properties:
+        code: {type: integer, const: 0}
+        message: {type: string, const: success}
+        data: {type: object}
+    Failure:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer, minimum: 1}
+        message: {type: string}
+        data: {type: 'null'}
+    Provider:
+      type: object
+      additionalProperties: false
+      required: [connection_id, provider, display_name, login_enabled]
+      properties:
+        connection_id: {$ref: '#/components/schemas/Id'}
+        provider: {type: string, enum: [wecom, dingtalk, feishu]}
+        display_name: {type: string, minLength: 1, maxLength: 80}
+        login_enabled: {type: boolean, const: true}
+    SessionData:
+      type: object
+      additionalProperties: false
+      required: [expires_at, absolute_expires_at, csrf_token]
+      properties:
+        expires_at: {$ref: '#/components/schemas/Time'}
+        absolute_expires_at: {$ref: '#/components/schemas/Time'}
+        csrf_token: {$ref: '#/components/schemas/Secret'}
+    Actor:
+      type: object
+      required: [employee_id, tenant_id, environment_ref, expires_at]
+      properties:
+        employee_id: {$ref: '#/components/schemas/Id'}
+        tenant_id: {$ref: '#/components/schemas/Id'}
+        environment_ref: {$ref: '#/components/schemas/Id'}
+        expires_at: {$ref: '#/components/schemas/Time'}
+    WebContext:
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+      description: 页面绑定标识；不是 Cookie 族后缀或认证凭证，同族轮换不变。
+    SessionInput:
+      type: object
+      required: [browser_handle, session_candidates, environment_ref, tenant_id, operation]
+      properties:
+        browser_handle: {$ref: '#/components/schemas/Secret'}
+        session_candidates:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [family_ref, session_handle]
+            properties:
+              family_ref: {type: string, pattern: '^[0-9a-f]{32}$'}
+              session_handle: {$ref: '#/components/schemas/Secret'}
+        environment_ref: {$ref: '#/components/schemas/Id'}
+        tenant_id: {$ref: '#/components/schemas/Id'}
+        operation: {type: string, enum: [READ, WRITE]}
+        csrf_token: {$ref: '#/components/schemas/Secret'}
+        expected_web_context: {$ref: '#/components/schemas/WebContext'}
+        initial_admin_access: {type: boolean, const: true, description: 仅首次 getAdminAccess 的 READ 验真可带；由 Identity 绑定登记 BFF mTLS 对端与该次准入核验，不接受客户端自报。}
+      allOf:
+        - if: {properties: {operation: {const: WRITE}}}
+          then: {required: [csrf_token, expected_web_context], not: {required: [initial_admin_access]}}
+          else: {not: {required: [csrf_token]}}
+        - if: {required: [initial_admin_access], properties: {operation: {const: READ}}}
+          then: {not: {required: [expected_web_context]}}
+          else: {required: [expected_web_context]}

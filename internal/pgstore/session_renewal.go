@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"identity-api/internal/identity"
+	"dashu-identity/internal/identity"
 )
 
 var _ identity.SessionRenewalBackend = (*SessionExchange)(nil)
@@ -22,7 +22,7 @@ func (s *SessionExchange) RenewSession(ctx context.Context, in identity.SessionR
 		return empty, identity.ErrCredentialInvalid
 	}
 	sc := s.scope
-	tx, err := sc.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	tx, err := sc.beginLoginOperation(ctx)
 	if err != nil {
 		return empty, err
 	}
@@ -42,13 +42,9 @@ func (s *SessionExchange) RenewSession(ctx context.Context, in identity.SessionR
 	if device != in.Proof.KeyThumbprint {
 		return empty, identity.ErrCredentialInvalid
 	}
-	var binding sql.NullTime
-	err = tx.QueryRowContext(ctx, `SELECT identity_auth.lock_active_employee_binding($1,$2,$3,$4,$5,$6,$7)`, sc.Environment, sc.Tenant, sc.Connection, sc.Corp, sc.App, subject, employee).Scan(&binding)
+	bindingEnd, err := sc.lockEmployeeBinding(ctx, tx, subject, employee)
 	if err != nil {
 		return empty, err
-	}
-	if !binding.Valid {
-		return empty, identity.ErrIdentityDenied
 	}
 	var current, access, ciphertext []byte
 	var generation int64
@@ -62,78 +58,119 @@ func (s *SessionExchange) RenewSession(ctx context.Context, in identity.SessionR
 	if err != nil {
 		return empty, err
 	}
-	now, err := renewalTime(ctx, tx, in.Proof, binding.Time, sessionEnd)
+	now, err := renewalTime(ctx, tx, in.Proof, bindingEnd, sessionEnd)
 	if err != nil {
 		return empty, err
 	}
 	if revoked.Valid {
 		return empty, identity.ErrIdentityDenied
 	}
+	record := renewalRecord{
+		current: current, access: access, ciphertext: ciphertext, generation: generation,
+		accessEnd: accessEnd, refreshEnd: refreshEnd, sessionEnd: sessionEnd, recoverUntil: recoverUntil,
+	}
+	if subtle.ConstantTimeCompare(current, digest(in.RefreshToken)) != 1 {
+		return s.recoverRenewal(ctx, tx, in, record, bindingEnd, now)
+	}
+	return s.rotateSession(ctx, tx, in, record, bindingEnd, now)
+}
+
+// The caller holds the binding and session locks until the selected branch commits.
+type renewalRecord struct {
+	current, access, ciphertext                     []byte
+	generation                                      int64
+	accessEnd, refreshEnd, sessionEnd, recoverUntil time.Time
+}
+
+func (s *SessionExchange) recoverRenewal(
+	ctx context.Context, tx *sql.Tx, in identity.SessionRenewalInput, record renewalRecord,
+	bindingEnd, now time.Time,
+) (identity.PlatformSession, error) {
+	var empty identity.PlatformSession
+	current, access, ciphertext, generation := record.current, record.access, record.ciphertext, record.generation
+	accessEnd, refreshEnd, sessionEnd := record.accessEnd, record.refreshEnd, record.sessionEnd
+	recoverUntil := record.recoverUntil
 	tokenDigest, keyDigest := digest(in.RefreshToken), digest(in.IdempotencyKey)
-	if subtle.ConstantTimeCompare(current, tokenDigest) != 1 {
-		var consumedGeneration int64
-		var originalKey []byte
-		err = tx.QueryRowContext(ctx, `SELECT generation,renewal_key_digest FROM identity_refresh_consumption WHERE session_id=$1 AND refresh_digest=$2`, in.SessionID, tokenDigest).Scan(&consumedGeneration, &originalKey)
-		if errors.Is(err, sql.ErrNoRows) {
-			return empty, identity.ErrCredentialInvalid
-		}
-		if err != nil {
-			return empty, err
-		}
-		if subtle.ConstantTimeCompare(originalKey, keyDigest) != 1 {
-			// A real consumed credential plus the correct fresh device proof, but a
-			// different operation key, is a confirmed rotation protocol violation.
-			// Unknown tokens, wrong devices and repeated proofs cannot revoke a session.
-			if err = s.reserveProof(ctx, tx, in.Proof); err != nil {
-				return empty, err
-			}
-			now, err = renewalTime(ctx, tx, in.Proof, binding.Time, sessionEnd)
-			if err != nil {
-				return empty, err
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE identity_platform_session SET revoked_at=$2,logout_key_digest=NULL,recovery_ciphertext=NULL WHERE id=$1 AND revoked_at IS NULL`, in.SessionID, now)
-			if err != nil {
-				return empty, err
-			}
-			if err = tx.Commit(); err != nil {
-				return empty, err
-			}
-			return empty, identity.ErrIdentityDenied
-		}
-		// A same-key retry of an older operation is not theft. It cannot revive
-		// superseded credentials or extend the original result's recovery window.
-		if consumedGeneration != generation-1 || len(ciphertext) == 0 || !now.Before(recoverUntil) || !now.Before(accessEnd) || !now.Before(refreshEnd) {
-			return empty, identity.ErrState
-		}
+	var consumedGeneration int64
+	var originalKey []byte
+	err := tx.QueryRowContext(ctx, `SELECT generation,renewal_key_digest FROM identity_refresh_consumption
+ WHERE session_id=$1 AND refresh_digest=$2`, in.SessionID, tokenDigest).Scan(&consumedGeneration, &originalKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return empty, identity.ErrCredentialInvalid
+	}
+	if err != nil {
+		return empty, err
+	}
+	if subtle.ConstantTimeCompare(originalKey, keyDigest) != 1 {
+		// A real consumed credential plus the correct fresh device proof, but a
+		// different operation key, is a confirmed rotation protocol violation.
+		// Unknown tokens, wrong devices and repeated proofs cannot revoke a session.
 		if err = s.reserveProof(ctx, tx, in.Proof); err != nil {
 			return empty, err
 		}
-		now, err = renewalTime(ctx, tx, in.Proof, binding.Time, sessionEnd)
+		now, err = renewalTime(ctx, tx, in.Proof, bindingEnd, sessionEnd)
 		if err != nil {
 			return empty, err
 		}
-		if !now.Before(recoverUntil) || !now.Before(accessEnd) || !now.Before(refreshEnd) {
-			return empty, identity.ErrState
-		}
-		plain, err := s.box.Open(nil, nil, ciphertext, s.renewalAAD(in.SessionID, generation, in.IdempotencyKey))
+		_, err = tx.ExecContext(ctx, `UPDATE identity_platform_session
+ SET revoked_at=$2,logout_key_digest=NULL,recovery_ciphertext=NULL WHERE id=$1 AND revoked_at IS NULL`,
+			in.SessionID, now)
 		if err != nil {
-			return empty, errExchangeState
-		}
-		defer clear(plain)
-		var out identity.PlatformSession
-		if json.Unmarshal(plain, &out) != nil || out.SessionID != in.SessionID || out.TokenType != "Bearer" || !out.AccessExpiresAt.Equal(accessEnd) || !out.RefreshExpiresAt.Equal(refreshEnd) || !out.SessionExpiresAt.Equal(sessionEnd) || subtle.ConstantTimeCompare(digest(out.AccessToken), access) != 1 || subtle.ConstantTimeCompare(digest(out.RefreshToken), current) != 1 {
-			return empty, errExchangeState
+			return empty, err
 		}
 		if err = tx.Commit(); err != nil {
 			return empty, err
 		}
-		return out, nil
+		return empty, identity.ErrIdentityDenied
 	}
+	// A same-key retry of an older operation is not theft. It cannot revive
+	// superseded credentials or extend the original result's recovery window.
+	if consumedGeneration != generation-1 || len(ciphertext) == 0 || !now.Before(recoverUntil) ||
+		!now.Before(accessEnd) || !now.Before(refreshEnd) {
+		return empty, identity.ErrState
+	}
+	if err = s.reserveProof(ctx, tx, in.Proof); err != nil {
+		return empty, err
+	}
+	now, err = renewalTime(ctx, tx, in.Proof, bindingEnd, sessionEnd)
+	if err != nil {
+		return empty, err
+	}
+	if !now.Before(recoverUntil) || !now.Before(accessEnd) || !now.Before(refreshEnd) {
+		return empty, identity.ErrState
+	}
+	plain, err := s.box.Open(nil, nil, ciphertext, s.renewalAAD(in.SessionID, generation, in.IdempotencyKey))
+	if err != nil {
+		return empty, errExchangeState
+	}
+	defer clear(plain)
+	var out identity.PlatformSession
+	if json.Unmarshal(plain, &out) != nil || out.SessionID != in.SessionID || out.TokenType != "Bearer" ||
+		!out.AccessExpiresAt.Equal(accessEnd) || !out.RefreshExpiresAt.Equal(refreshEnd) ||
+		!out.SessionExpiresAt.Equal(sessionEnd) || subtle.ConstantTimeCompare(digest(out.AccessToken), access) != 1 ||
+		subtle.ConstantTimeCompare(digest(out.RefreshToken), current) != 1 {
+		return empty, errExchangeState
+	}
+	if err = tx.Commit(); err != nil {
+		return empty, err
+	}
+	return out, nil
+}
+
+func (s *SessionExchange) rotateSession(
+	ctx context.Context, tx *sql.Tx, in identity.SessionRenewalInput, record renewalRecord,
+	bindingEnd, now time.Time,
+) (identity.PlatformSession, error) {
+	var empty identity.PlatformSession
+	current, generation := record.current, record.generation
+	refreshEnd, sessionEnd := record.refreshEnd, record.sessionEnd
+	keyDigest := digest(in.IdempotencyKey)
 	if !now.Before(refreshEnd) {
 		return empty, identity.ErrCredentialExpired
 	}
 	var used bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM identity_refresh_consumption WHERE session_id=$1 AND renewal_key_digest=$2)`, in.SessionID, keyDigest).Scan(&used)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM identity_refresh_consumption
+ WHERE session_id=$1 AND renewal_key_digest=$2)`, in.SessionID, keyDigest).Scan(&used)
 	if err != nil {
 		return empty, err
 	}
@@ -143,7 +180,7 @@ func (s *SessionExchange) RenewSession(ctx context.Context, in identity.SessionR
 	if err = s.reserveProof(ctx, tx, in.Proof); err != nil {
 		return empty, err
 	}
-	now, err = renewalTime(ctx, tx, in.Proof, binding.Time, sessionEnd)
+	now, err = renewalTime(ctx, tx, in.Proof, bindingEnd, sessionEnd)
 	if err != nil {
 		return empty, err
 	}
@@ -168,7 +205,7 @@ func (s *SessionExchange) RenewSession(ctx context.Context, in identity.SessionR
 	if err != nil {
 		return empty, err
 	}
-	now, err = renewalTime(ctx, tx, in.Proof, binding.Time, sessionEnd)
+	now, err = renewalTime(ctx, tx, in.Proof, bindingEnd, sessionEnd)
 	if err != nil {
 		return empty, err
 	}
